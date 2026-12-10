@@ -202,6 +202,25 @@
     .warn-item { padding: 10px 12px; border-radius: 8px; border: 1px solid #fde68a; background: var(--yellow-l); color: var(--yellow); font-size: 12px; }
     .json-box { background: #18181b; color: #f4f4f5; border-radius: 8px; padding: 14px; overflow: auto; font-family: var(--mono); font-size: 11px; line-height: 1.5; max-height: 340px; white-space: pre-wrap; }
     .legacy-note { margin-top: 10px; font-size: 11px; color: var(--muted); }
+    .fiscal-hint { margin-top: 4px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fiscal-grid { display: flex; flex-direction: column; gap: 8px; }
+    .fiscal-row { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding: 8px 10px; background: var(--surf); border: 1px solid var(--border); border-radius: 6px; }
+    .fiscal-copy { flex: 0 0 auto; }
+    .fiscal-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+    .fiscal-value { font-size: 13px; line-height: 1.4; word-break: break-word; }
+    .fiscal-missing { color: var(--muted); font-size: 13px; }
+    .fiscal-note { margin-top: 3px; font-size: 11px; color: var(--yellow); }
+    .fiscal-intro { margin: -4px 0 10px; font-size: 12px; color: var(--text2); line-height: 1.45; }
+    .doc-item { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; background: var(--white); }
+    .doc-item-main { min-width: 0; }
+    .doc-name { font-size: 13px; font-weight: 500; word-break: break-word; }
+    .doc-meta { margin-top: 2px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+    .doc-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .archive-hint { margin: 0 24px 16px; padding: 12px 14px; background: var(--teal-l); border: 1px solid rgba(13,148,136,0.22); border-radius: 8px; color: var(--text2); font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .doc-viewer-modal { width: min(920px, calc(100vw - 32px)); }
+    .doc-viewer-frame { width: 100%; min-height: 70vh; border: 0; background: var(--surf); }
+    .doc-viewer-image { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; background: var(--surf); }
+    .doc-viewer-fallback { padding: 28px 8px; text-align: center; }
 
     .pw-field { position: relative; }
     .pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px; }
@@ -474,6 +493,7 @@ const S = {
   selected: null, form: {},
   loading: true, saving: false,
   fSearch: '', fStatoPS: '', fApt: '', fAccount: '', fGroupRole: '', viewMode: 'active',
+  drawerDocuments: [],
   istatApartmentId: '', istatMonth: new Date().toISOString().slice(0, 7), istatResult: null, istatLoading: false, istatMarcheXmlResult: null,
   // Accounts
   editAccount: null,
@@ -506,14 +526,29 @@ function countSchedineByView(mode) {
 }
 
 // ── Data loading ──
+const GUEST_COLUMNS_BASE = 'id,nome,cognome,email,sesso,data_nascita,luogo_nascita,luogo_nascita_codice,stato_nascita_codice,cittadinanza,cittadinanza_codice,tipo_documento,tipo_documento_codice,numero_documento,luogo_rilascio_documento,luogo_rilascio_codice,tipo_alloggiato,capogruppo_id,numero_persone,additional_guests,data_checkin,data_checkout,apartment_id,stato,alloggiati_stato,alloggiati_errore,alloggiati_inviata_at,tag_prenotazione,paese_residenza,telefono';
+const GUEST_COLUMNS_FISCAL = `${GUEST_COLUMNS_BASE},codice_fiscale,codice_fiscale_verificato,indirizzo_residenza,indirizzo_fatturazione,ragione_sociale,documenti_caricati`;
+
+function loadGuestRows() {
+  const query = (columns) => sb.from('ospiti_check_in')
+    .select(columns)
+    .in('stato', ['APPROVATA','CREDENZIALI_INVIATE','BOZZA_CREATA','CHECK_IN_COMPLETATO'])
+    .order('data_checkin', {ascending: false})
+    .limit(500);
+  return query(GUEST_COLUMNS_FISCAL).then(async (result) => {
+    const message = String(result?.error?.message || '');
+    if (result?.error && /does not exist|schema cache/i.test(message)) {
+      console.warn('[loadAll] colonne fiscali assenti, ricarico la schedina senza', message);
+      return query(GUEST_COLUMNS_BASE);
+    }
+    return result;
+  });
+}
+
 async function loadAll() {
   S.loading = true;
   const [ospiti, apts, accs, lnks, istatCfg, istatInvii] = await Promise.all([
-    sb.from('ospiti_check_in')
-      .select('id,nome,cognome,email,sesso,data_nascita,luogo_nascita,luogo_nascita_codice,stato_nascita_codice,cittadinanza,cittadinanza_codice,tipo_documento,tipo_documento_codice,numero_documento,luogo_rilascio_documento,luogo_rilascio_codice,tipo_alloggiato,capogruppo_id,numero_persone,additional_guests,data_checkin,data_checkout,apartment_id,stato,alloggiati_stato,alloggiati_errore,alloggiati_inviata_at,tag_prenotazione,paese_residenza,telefono')
-      .in('stato', ['APPROVATA','CREDENZIALI_INVIATE','BOZZA_CREATA','CHECK_IN_COMPLETATO'])
-      .order('data_checkin', {ascending: false})
-      .limit(500),
+    loadGuestRows(),
     sb.from('apartments').select('id,nome_appartamento,struttura_nome').order('nome_appartamento'),
     sb.from('alloggiati_accounts').select('*').order('nome_account'),
     sb.from('apartment_alloggiati').select('*'),
@@ -965,6 +1000,282 @@ function selectSchedinaRow(row) {
   };
 }
 
+function parseDocumentiCaricati(value) {
+  if (Array.isArray(value)) return value.filter(Boolean);
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+    } catch (_error) {
+      return [];
+    }
+  }
+  return [];
+}
+
+function normalizeDocumentEntry(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const storagePath = String(entry.storage_path || '').trim();
+  if (!storagePath) return null;
+  const guestIndex = Number(entry.guest_index);
+  return {
+    storage_path: storagePath,
+    storage_bucket: String(entry.storage_bucket || 'checkin-documents').trim() || 'checkin-documents',
+    file_name: String(entry.file_name || storagePath.split('/').pop() || 'Documento').trim(),
+    mime_type: String(entry.mime_type || '').trim().toLowerCase(),
+    guest_scope: String(entry.guest_scope || '').trim().toLowerCase(),
+    guest_index: Number.isFinite(guestIndex) && guestIndex >= 0 ? guestIndex : 0,
+    size_bytes: Number(entry.size_bytes || 0),
+  };
+}
+
+function documentsOnRow(row) {
+  return parseDocumentiCaricati(row?.documenti_caricati).map(normalizeDocumentEntry).filter(Boolean);
+}
+
+function documentsForRow(row) {
+  const own = documentsOnRow(row);
+  if (own.length || !row) return own;
+  const root = getGroupRootRow(row);
+  if (!root || String(root.id) === String(row.id)) return own;
+  const parentDocs = documentsOnRow(root);
+  if (!isMemberRow(row)) return parentDocs;
+  const position = getEffectiveGroupChildren(root).findIndex((child) => String(child.id) === String(row.id));
+  if (position < 0) return [];
+  return parentDocs.filter((doc) => {
+    if (doc.guest_scope === 'tourist_tax' || doc.guest_scope === 'main') return false;
+    return doc.guest_index === position + 1 || (doc.guest_scope === 'additional' && doc.guest_index === position);
+  });
+}
+
+function sortedDocuments(docs) {
+  return docs.slice().sort((left, right) => (
+    left.guest_index - right.guest_index
+    || String(left.file_name).localeCompare(String(right.file_name), 'it')
+  ));
+}
+
+function parseItalianAddress(value) {
+  const raw = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return null;
+  const parts = raw.split(',').map((part) => part.trim()).filter(Boolean);
+  const provincia = parts[parts.length - 1] || '';
+  const cap = parts.length > 1 ? parts[parts.length - 2] : '';
+  if (parts.length >= 4 && /^\d{5}$/.test(cap) && /^[A-Za-z]{2}$/.test(provincia)) {
+    return {
+      raw,
+      via: parts.slice(0, -3).join(', '),
+      comune: parts[parts.length - 3],
+      cap,
+      provincia: provincia.toUpperCase(),
+    };
+  }
+  return { raw };
+}
+
+function fiscalSearchBlob(row) {
+  return [
+    row?.nome,
+    row?.cognome,
+    row?.email,
+    row?.tag_prenotazione,
+    row?.codice_fiscale,
+    row?.indirizzo_residenza,
+    row?.indirizzo_fatturazione,
+    row?.ragione_sociale,
+  ].filter(Boolean).join(' ');
+}
+
+function fiscalListHint(row) {
+  const cf = String(row?.codice_fiscale || '').trim();
+  const count = documentsForRow(row).length;
+  const docLabel = count === 1 ? '1 documento' : `${count} documenti`;
+  return `${cf ? `CF ${cf}` : 'CF non indicato'} · ${count ? docLabel : 'nessun documento'}`;
+}
+
+function formatFileSize(sizeBytes) {
+  const size = Number(sizeBytes || 0);
+  if (!size) return '';
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function documentGuestLabel(doc, root) {
+  if (doc.guest_scope === 'tourist_tax') return 'Tassa di soggiorno';
+  if (doc.guest_scope === 'main' || (doc.guest_scope !== 'additional' && doc.guest_index === 0)) {
+    const name = `${root?.nome || ''} ${root?.cognome || ''}`.trim();
+    return name || 'Ospite principale';
+  }
+  const extras = getStoredAdditionalGuests(root);
+  const extra = extras[doc.guest_index > 0 ? doc.guest_index - 1 : doc.guest_index] || null;
+  const name = `${extra?.nome || ''} ${extra?.cognome || ''}`.trim();
+  return name || `Ospite ${doc.guest_index > 0 ? doc.guest_index + 1 : 2}`;
+}
+
+function fiscalValueRow(label, value, options = {}) {
+  const text = String(value || '').trim();
+  const note = options.note ? `<div class="fiscal-note">${esc(options.note)}</div>` : '';
+  const copy = text
+    ? `<button type="button" class="btn btn-ghost btn-sm fiscal-copy" data-copy="${esc(text)}">Copia</button>`
+    : '';
+  return `<div class="fiscal-row"><div><div class="fiscal-label">${esc(label)}</div><div class="${text ? 'fiscal-value' : 'fiscal-missing'}">${text ? esc(text) : 'Non indicato'}</div>${note}</div>${copy}</div>`;
+}
+
+function renderAddressRows(label, value) {
+  const parsed = parseItalianAddress(value);
+  if (!parsed) return fiscalValueRow(label, '');
+  if (!parsed.via && !parsed.cap) return fiscalValueRow(label, parsed.raw);
+  return [
+    fiscalValueRow(`${label} · via`, parsed.via),
+    fiscalValueRow(`${label} · CAP`, parsed.cap),
+    fiscalValueRow(`${label} · comune`, parsed.comune),
+    fiscalValueRow(`${label} · provincia`, parsed.provincia),
+  ].join('');
+}
+
+function renderFiscalSection(row) {
+  const root = getGroupRootRow(row) || row;
+  const docs = sortedDocuments(documentsForRow(row));
+  S.drawerDocuments = docs;
+  const cfNote = String(row?.codice_fiscale || '').trim() && row?.codice_fiscale_verificato === false
+    ? 'Non verificato in automatico'
+    : '';
+  const billing = String(row?.indirizzo_fatturazione || '').trim();
+  const company = String(row?.ragione_sociale || '').trim();
+  const documentsHtml = docs.length
+    ? docs.map((doc, index) => {
+      const size = formatFileSize(doc.size_bytes);
+      const meta = [documentGuestLabel(doc, root), doc.mime_type, size].filter(Boolean).join(' · ');
+      return `<div class="doc-item"><div class="doc-item-main"><div class="doc-name">${esc(doc.file_name)}</div><div class="doc-meta">${esc(meta)}</div></div><div class="doc-actions"><button type="button" class="btn btn-ghost btn-sm" data-doc-open="${index}">Apri</button><button type="button" class="btn btn-ghost btn-sm" data-doc-open="${index}" data-doc-download="1">Scarica</button></div></div>`;
+    }).join('')
+    : '<div class="fiscal-missing">Nessun documento caricato</div>';
+  return `
+    <div class="drawer-sec">Dati fiscali e documenti</div>
+    <p class="fiscal-intro">Dati letti dal check-in online. Non entrano nella schedina Alloggiati e il salvataggio della schedina non li modifica.</p>
+    <div class="fiscal-grid">
+      ${fiscalValueRow('Codice fiscale', row?.codice_fiscale, { note: cfNote })}
+      ${renderAddressRows('Residenza', row?.indirizzo_residenza)}
+      ${billing ? renderAddressRows('Fatturazione', billing) : ''}
+      ${company ? fiscalValueRow('Ragione sociale', company) : ''}
+    </div>
+    <div class="drawer-sec">Documenti caricati</div>
+    ${documentsHtml}`;
+}
+
+function filteredInMode(mode) {
+  const previous = S.viewMode;
+  S.viewMode = mode;
+  try {
+    return filtered();
+  } finally {
+    S.viewMode = previous;
+  }
+}
+
+async function copyFiscalValue(value) {
+  const text = String(value || '');
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copiato', 'ok');
+  } catch (_error) {
+    toast('Copia non riuscita', 'err');
+  }
+}
+
+function closeDocumentViewer() {
+  const root = document.getElementById('modal-root');
+  if (root) root.innerHTML = '';
+}
+
+function showDocumentViewer(doc, url) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  const mime = String(doc?.mime_type || '');
+  const name = String(doc?.file_name || 'Documento');
+  const isHeic = mime === 'image/heic' || mime === 'image/heif' || /\.heic$/i.test(name);
+  const isImage = mime.startsWith('image/') && !isHeic;
+  const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name);
+  let body = '<div class="doc-viewer-fallback fiscal-missing">Anteprima non disponibile per questo formato. Aprilo in una nuova scheda.</div>';
+  if (isImage) {
+    body = `<img class="doc-viewer-image" alt="" referrerpolicy="no-referrer" src="${esc(url)}"/>`;
+  } else if (isPdf) {
+    body = `<iframe class="doc-viewer-frame" title="${esc(name)}" referrerpolicy="no-referrer" src="${esc(url)}"></iframe>`;
+  }
+  root.innerHTML = `
+    <div class="modal-bg" id="docViewerBg">
+      <div class="modal doc-viewer-modal" role="dialog" aria-modal="true" aria-label="${esc(name)}">
+        <div class="modal-head">
+          <div class="modal-title">${esc(name)}</div>
+          <button type="button" id="docViewerClose" class="drawer-close" aria-label="Chiudi">✕</button>
+        </div>
+        <div class="modal-body">${body}</div>
+        <div class="modal-foot">
+          <button type="button" id="docViewerTab" class="btn btn-teal btn-sm">Apri in nuova scheda</button>
+          <button type="button" id="docViewerDismiss" class="btn btn-ghost btn-sm">Chiudi</button>
+        </div>
+      </div>
+    </div>`;
+  const close = () => closeDocumentViewer();
+  document.getElementById('docViewerClose').addEventListener('click', close);
+  document.getElementById('docViewerDismiss').addEventListener('click', close);
+  document.getElementById('docViewerBg').addEventListener('click', (event) => {
+    if (event.target.id === 'docViewerBg') close();
+  });
+  document.getElementById('docViewerTab').addEventListener('click', () => {
+    const tab = window.open(url, '_blank');
+    if (tab) tab.opener = null;
+  });
+}
+
+async function openGuestDocument(index, download) {
+  const doc = S.drawerDocuments[index];
+  if (!doc) return;
+  const previewWindow = download ? window.open('', '_blank') : null;
+  try {
+    const session = await sb.auth.getSession();
+    const token = session?.data?.session?.access_token || '';
+    if (!token) {
+      if (previewWindow) previewWindow.close();
+      toast('Sessione scaduta. Entra di nuovo.', 'err');
+      return;
+    }
+    const res = await fetch('/.netlify/functions/get-checkin-document-url', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        storage_path: doc.storage_path,
+        storage_bucket: doc.storage_bucket,
+        file_name: doc.file_name,
+        download: !!download,
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload.signed_url) {
+      if (previewWindow) previewWindow.close();
+      toast(payload.error || 'Impossibile aprire il documento', 'err');
+      return;
+    }
+    if (download) {
+      if (previewWindow) {
+        previewWindow.opener = null;
+        previewWindow.location.href = payload.signed_url;
+      } else {
+        showDocumentViewer(doc, payload.signed_url);
+      }
+      return;
+    }
+    showDocumentViewer(doc, payload.signed_url);
+  } catch (_error) {
+    if (previewWindow) previewWindow.close();
+    toast('Impossibile aprire il documento', 'err');
+  }
+}
+
 // ── Filter ──
 function filtered() {
   const allowedStates = getSchedineStates();
@@ -983,7 +1294,7 @@ function filtered() {
     }
     if (S.fSearch) {
       const q = S.fSearch.toLowerCase();
-      if (!`${r.nome||''} ${r.cognome||''} ${r.email||''} ${r.tag_prenotazione||''}`.toLowerCase().includes(q)) return false;
+      if (!fiscalSearchBlob(r).toLowerCase().includes(q)) return false;
     }
     return true;
   });
@@ -1105,7 +1416,7 @@ function renderSchedine() {
     <div class="stat-card"><div class="stat-label">Errori</div><div class="stat-val ${st.errori>0?'err':''}">${st.errori}</div></div>
   </div>
   <div class="filters">
-    <input id="fSearch" type="text" placeholder="Cerca nome, tag prenotazione…" value="${esc(S.fSearch)}"/>
+    <input id="fSearch" type="text" placeholder="Nome, codice fiscale, indirizzo o tag" value="${esc(S.fSearch)}"/>
     <select id="fStatoPS">
       <option value="">Tutti gli stati</option>
       ${ALLOGGIATI_STATI.map(s=>`<option value="${s}" ${S.fStatoPS===s?'selected':''}>${psBadgeLbl(s)}</option>`).join('')}
@@ -1159,7 +1470,21 @@ function renderTable() {
   const panel = document.getElementById('tablePanel'); if(!panel) return;
   const rows = filtered();
   if (S.loading) { panel.innerHTML=`<div class="loading"><span class="spin"></span> Caricamento…</div>`; return; }
-  if (!rows.length) { panel.innerHTML=`<div class="empty"><div class="empty-ico">📋</div><div>Nessuna schedina trovata</div></div>`; return; }
+  if (!rows.length) {
+    const otherMode = S.viewMode === 'archive' ? 'active' : 'archive';
+    const otherLabel = otherMode === 'archive' ? 'Archivio' : 'Attivi';
+    const otherCount = S.fSearch.trim() ? filteredInMode(otherMode).length : 0;
+    panel.innerHTML = `<div class="empty"><div class="empty-ico">📋</div><div>Nessuna schedina trovata</div></div>${otherCount ? `<div class="archive-hint"><span>${otherCount} ${otherCount === 1 ? 'risultato' : 'risultati'} in ${esc(otherLabel)} per questa ricerca.</span><button type="button" id="btnShowOtherView" class="btn btn-teal btn-sm">Apri ${esc(otherLabel)}</button></div>` : ''}`;
+    document.getElementById('btnShowOtherView')?.addEventListener('click', () => {
+      S.viewMode = otherMode;
+      if (S.selected && !getSchedineStates().includes(S.selected.alloggiati_stato)) {
+        S.selected = null;
+        S.form = {};
+      }
+      renderSchedine();
+    });
+    return;
+  }
   panel.innerHTML = `<table>
     <thead><tr>
       <th>Ospite</th><th>Appartamento</th><th>Account PS</th><th>Check-in</th><th>Tag</th><th>Stato PS</th>
@@ -1169,7 +1494,7 @@ function renderTable() {
         const acc = getAccountForApt(r.apartment_id);
         return `
         <tr class="row-item${S.selected?.id===r.id?' selected':''}" data-id="${r.id}">
-          <td><div class="td-name">${esc(r.nome||'')} ${esc(r.cognome||'')}</div><div class="mono-sm">${esc(r.email||'')}</div><div style="margin-top:6px">${groupRoleBadge(r)}</div><div class="group-meta">${groupMetaLine(r)}</div>${getGroupStatusSummary(r).length?`<div class="group-meta" style="margin-top:6px;color:var(--text2)">${esc(getGroupStatusSummary(r).join(' · '))}</div>`:''}</td>
+          <td><div class="td-name">${esc(r.nome||'')} ${esc(r.cognome||'')}</div><div class="mono-sm">${esc(r.email||'')}</div><div class="mono-sm fiscal-hint">${esc(fiscalListHint(r))}</div>${String(r.indirizzo_residenza||'').trim()?`<div class="mono-sm fiscal-hint">${esc(r.indirizzo_residenza)}</div>`:''}<div style="margin-top:6px">${groupRoleBadge(r)}</div><div class="group-meta">${groupMetaLine(r)}</div>${getGroupStatusSummary(r).length?`<div class="group-meta" style="margin-top:6px;color:var(--text2)">${esc(getGroupStatusSummary(r).join(' · '))}</div>`:''}</td>
           <td class="td-apt">${esc(S.apartments.find(a=>a.id===r.apartment_id)?.nome_appartamento||'—')}</td>
           <td class="td-apt">${acc ? esc(acc.nome_account) : '<span style="color:var(--red)">Non collegato</span>'}</td>
           <td class="td-date">${fmt(r.data_checkin)}</td>
@@ -1191,7 +1516,7 @@ function renderTable() {
 
 function renderDrawer() {
   const d = document.getElementById('drawer'); if(!d) return;
-  if (!S.selected) { d.classList.remove('open'); d.innerHTML=''; return; }
+  if (!S.selected) { d.classList.remove('open'); d.innerHTML=''; S.drawerDocuments = []; return; }
   const r = S.selected, f = S.form;
   const acc = f._account;
   const isArchiveRow = ALLOGGIATI_ARCHIVE_STATI.includes(r.alloggiati_stato);
@@ -1228,6 +1553,8 @@ function renderDrawer() {
       ${!parentRow && !childRows.length && !fallbackChildren.length ? `<div>Record singolo, nessun gruppo collegato.</div>` : ''}
       ${groupRoot && getGroupSize(r)>1 ? `<div class="group-meta">Gruppo #${esc(String(groupRoot.id).slice(0,8))} · ${parentRow ? 'Stai visualizzando un membro del gruppo' : 'Stai visualizzando il record principale'}</div>` : ''}
     </div>
+
+    ${renderFiscalSection(r)}
 
     <div class="drawer-sec">Account Questura</div>
     <div style="padding:10px 14px;background:${acc?'var(--teal-l)':'var(--red-l)'};border-radius:6px;font-size:13px;margin-bottom:14px">
@@ -1341,7 +1668,13 @@ function renderDrawer() {
     <span class="badge ${psBadgeCls(r.alloggiati_stato)}" style="font-size:12px;padding:4px 12px">${psBadgeLbl(r.alloggiati_stato)}</span>
   </div>`;
 
-  document.getElementById('dClose').addEventListener('click', ()=>{ S.selected=null; S.form={}; renderDrawer(); renderTable(); });
+  document.getElementById('dClose').addEventListener('click', ()=>{ S.selected=null; S.form={}; S.drawerDocuments=[]; renderDrawer(); renderTable(); });
+  d.querySelectorAll('.fiscal-copy').forEach((btn) => {
+    btn.addEventListener('click', () => copyFiscalValue(btn.getAttribute('data-copy') || ''));
+  });
+  d.querySelectorAll('[data-doc-open]').forEach((btn) => {
+    btn.addEventListener('click', () => openGuestDocument(Number(btn.dataset.docOpen), btn.dataset.docDownload === '1'));
+  });
   d.querySelectorAll('.group-jump').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const row = S.rows.find(item => String(item.id) === String(btn.dataset.id));

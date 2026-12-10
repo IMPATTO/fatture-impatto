@@ -130,6 +130,7 @@ export const siteRegistry = {
     entryPage: 'backoffice-calendario.html',
     pages: [
       'backoffice-calendario.html',
+      'guida-marcela.html',
     ],
     assets: [
       'js/legacy-host-redirect.js',
