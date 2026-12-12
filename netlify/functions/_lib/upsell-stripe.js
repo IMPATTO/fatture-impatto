@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { guestFacingMessage, normalizeSupportedLang } = require('./upsell-i18n');
 const { UPSELL_PRICE_CENTS } = require('./upsell-rules');
 
 const STRIPE_API_BASE_URL = 'https://api.stripe.com/v1';
@@ -43,6 +44,7 @@ async function createUpsellCheckoutSession({
   targetDate,
   productName,
   productDescription,
+  locale,
   idempotencyKey,
   expiresAt,
 }) {
@@ -58,7 +60,7 @@ async function createUpsellCheckoutSession({
   params.set('success_url', successUrl);
   params.set('cancel_url', cancelUrl);
   params.set('payment_method_types[0]', 'card');
-  params.set('locale', 'it');
+  params.set('locale', normalizeSupportedLang(locale) || 'it');
   params.set('line_items[0][quantity]', '1');
   params.set('line_items[0][price_data][currency]', 'eur');
   params.set('line_items[0][price_data][unit_amount]', String(amountCents));
@@ -119,27 +121,28 @@ async function retrieveUpsellCheckoutSession({ secretKey = stripeSecretKey(), se
   return parseStripeResponse(response);
 }
 
-function evaluateUpsellCheckoutSession(session, expected) {
+function evaluateUpsellCheckoutSession(session, expected, lang) {
   const metadata = session?.metadata && typeof session.metadata === 'object' ? session.metadata : {};
   const currency = String(session?.currency || '').trim().toLowerCase();
   const amountTotal = Number(session?.amount_total);
   const paymentStatus = String(session?.payment_status || '').trim().toLowerCase();
   const sessionStatus = String(session?.status || '').trim().toLowerCase();
+  const say = (key) => guestFacingMessage(key, expected?.offerType, lang);
 
   if (String(metadata.kind || '') !== UPSELL_METADATA_KIND) {
-    return { ok: false, code: 'unexpected_session', message: 'Pagamento non associato a questo servizio.' };
+    return { ok: false, code: 'unexpected_session', message: say('unexpected_session') };
   }
   if (String(metadata.booking_id || '') !== String(expected.bookingId || '')) {
-    return { ok: false, code: 'booking_mismatch', message: 'Pagamento non associato a questa prenotazione.' };
+    return { ok: false, code: 'booking_mismatch', message: say('booking_mismatch') };
   }
   if (String(metadata.offer_type || '') !== String(expected.offerType || '')) {
-    return { ok: false, code: 'type_mismatch', message: 'Pagamento non associato a questo orario.' };
+    return { ok: false, code: 'type_mismatch', message: say('type_mismatch') };
   }
   if (currency !== 'eur' || amountTotal !== UPSELL_PRICE_CENTS) {
-    return { ok: false, code: 'amount_mismatch', message: 'Importo del pagamento non valido.' };
+    return { ok: false, code: 'amount_mismatch', message: say('amount_mismatch') };
   }
   if (sessionStatus !== 'complete' || paymentStatus !== 'paid') {
-    return { ok: false, code: 'payment_incomplete', message: 'Pagamento non completato.' };
+    return { ok: false, code: 'payment_incomplete', message: say('payment_incomplete') };
   }
   return {
     ok: true,

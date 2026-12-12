@@ -22,6 +22,7 @@ const {
   resolvePortalBaseUrl,
 } = require('./_lib/upsell-http');
 const { mapReservation } = require('./_lib/upsell-offer');
+const { appendOfferLang, detectGuestLanguage } = require('./_lib/upsell-i18n');
 const {
   addIsoDays,
   assessUpsellBooking,
@@ -126,8 +127,13 @@ exports.handler = async (event) => {
           failed += 1;
           continue;
         }
-        const offerUrl = `${baseUrl}/upsell.html?t=${encodeURIComponent(token)}`;
+        const guestLang = detectGuestLanguage(booking).lang;
+        const offerUrl = appendOfferLang(
+          `${baseUrl}/upsell.html?t=${encodeURIComponent(token)}`,
+          guestLang,
+        );
         item.offer_url = offerUrl;
+        item.guest_lang = guestLang;
         if (dryRun) {
           item.code = 'would_send';
           preview.push(item);
@@ -151,6 +157,7 @@ exports.handler = async (event) => {
           offerType,
           targetDate: decision.targetDate,
           offerUrl,
+          lang: guestLang,
         });
         const delivery = await sendBookingMessage(booking.id, message);
         if (delivery.ok) {

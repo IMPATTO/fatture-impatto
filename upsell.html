@@ -35,6 +35,28 @@ main {
   margin: 0 auto;
   padding: 28px 0 48px;
 }
+.lang-switch {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+.lang-switch button {
+  width: auto;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px/1 "DM Sans", sans-serif;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+.lang-switch button[aria-current="true"] { color: var(--ink); }
+.lang-switch span { font-size: 12px; letter-spacing: 0; }
 header p {
   margin: 8px 0 0;
   color: var(--muted);
@@ -102,6 +124,17 @@ footer { margin-top: 18px; color: var(--muted); font-size: 13px; }
 </head>
 <body>
 <main>
+  <nav class="lang-switch" aria-label="Lingua">
+    <button type="button" data-lang="it" aria-current="true">IT</button>
+    <span aria-hidden="true">·</span>
+    <button type="button" data-lang="en">EN</button>
+    <span aria-hidden="true">·</span>
+    <button type="button" data-lang="de">DE</button>
+    <span aria-hidden="true">·</span>
+    <button type="button" data-lang="fr">FR</button>
+    <span aria-hidden="true">·</span>
+    <button type="button" data-lang="es">ES</button>
+  </nav>
   <header>
     <p>Il Lupo Affitta</p>
     <h1 id="title">Orario extra</h1>
@@ -119,20 +152,127 @@ footer { margin-top: 18px; color: var(--muted); font-size: 13px; }
   <footer>Massimo 2 posti al giorno. L'offerta chiude alle 18:00 del giorno prima.</footer>
 </main>
 <script>
+const LANGS = ['it', 'en', 'de', 'fr', 'es'];
 const COPY = {
-  sold_out: 'Posti esauriti per questa data',
-  cutoff: 'Tempo scaduto',
-  invalid: 'Questo link non è valido.',
-  unavailable: 'Questa offerta non è disponibile per la prenotazione.',
-  loading: 'Controllo la disponibilità…',
-  working: 'Apro il pagamento…',
-  preview: 'Anteprima locale: il pagamento si apre solo da un link reale.'
+  it: {
+    docTitle: 'Orario di arrivo e partenza — Il Lupo Affitta',
+    languageLabel: 'Lingua',
+    headingFallback: 'Orario extra',
+    offerFallback: 'Offerta',
+    loading: 'Controllo la disponibilità…',
+    working: 'Apro il pagamento…',
+    pay: 'Paga €25',
+    footer: 'Massimo 2 posti al giorno. L\'offerta chiude alle 18:00 del giorno prima.',
+    sold_out: 'Posti esauriti per questa data',
+    cutoff: 'Tempo scaduto',
+    invalid: 'Questo link non è valido.',
+    unavailable: 'Questa offerta non è disponibile per la prenotazione.',
+    availability_failed: 'Non riesco a controllare la disponibilità in questo momento.',
+    payment_open_failed: 'Non riesco ad aprire il pagamento. Riprova tra poco.',
+    preview: 'Anteprima locale: il pagamento si apre solo da un link reale.',
+    previewDate: '15 luglio 2026',
+    paid_early: 'Pagamento ricevuto. Early Check-in delle 13:00 è confermato.',
+    paid_late: 'Pagamento ricevuto. Late Check-out delle 12:00 è confermato.',
+    hello: (name) => 'Ciao' + (name ? ' ' + name : '') + ', il posto è ancora libero.',
+    noteEarly: (time, standard, price) => 'Arrivo dalle ' + time + ' invece delle ' + standard + '. Due ore in più, ' + price + '.',
+    noteLate: (time, standard, price) => 'Partenza fino alle ' + time + ' invece delle ' + standard + '. Due ore in più, ' + price + '.'
+  },
+  en: {
+    docTitle: 'Arrival and departure time — Il Lupo Affitta',
+    languageLabel: 'Language',
+    headingFallback: 'Extra hours',
+    offerFallback: 'Offer',
+    loading: 'Checking availability…',
+    working: 'Opening payment…',
+    pay: 'Pay €25',
+    footer: 'Up to 2 places a day. The offer closes at 18:00 on the day before.',
+    sold_out: 'No places left for this date',
+    cutoff: 'This offer has closed',
+    invalid: 'This link is not valid.',
+    unavailable: 'This offer is not available for the booking.',
+    availability_failed: 'We cannot check availability just now.',
+    payment_open_failed: 'We cannot open the payment. Please try again shortly.',
+    preview: 'Local preview: payment opens only from a real link.',
+    previewDate: '15 July 2026',
+    paid_early: 'Payment received. Your early check-in at 13:00 is confirmed.',
+    paid_late: 'Payment received. Your late check-out at 12:00 is confirmed.',
+    hello: (name) => 'Hello' + (name ? ' ' + name : '') + ', this place is still free.',
+    noteEarly: (time, standard, price) => 'Arrival from ' + time + ' instead of ' + standard + '. Two extra hours, ' + price + '.',
+    noteLate: (time, standard, price) => 'Departure until ' + time + ' instead of ' + standard + '. Two extra hours, ' + price + '.'
+  },
+  de: {
+    docTitle: 'Anreise- und Abreisezeit — Il Lupo Affitta',
+    languageLabel: 'Sprache',
+    headingFallback: 'Extra-Stunden',
+    offerFallback: 'Angebot',
+    loading: 'Verfügbarkeit wird geprüft…',
+    working: 'Zahlung wird geöffnet…',
+    pay: '€25 bezahlen',
+    footer: 'Höchstens 2 Plätze pro Tag. Das Angebot endet um 18:00 Uhr am Vortag.',
+    sold_out: 'Für dieses Datum sind keine Plätze mehr frei',
+    cutoff: 'Die Frist ist abgelaufen',
+    invalid: 'Dieser Link ist ungültig.',
+    unavailable: 'Dieses Angebot ist für die Buchung nicht verfügbar.',
+    availability_failed: 'Die Verfügbarkeit lässt sich gerade nicht prüfen.',
+    payment_open_failed: 'Die Zahlung lässt sich nicht öffnen. Bitte versuchen Sie es gleich noch einmal.',
+    preview: 'Lokale Vorschau: die Zahlung öffnet sich nur über einen echten Link.',
+    previewDate: '15. Juli 2026',
+    paid_early: 'Zahlung erhalten. Ihr Early Check-in um 13:00 Uhr ist bestätigt.',
+    paid_late: 'Zahlung erhalten. Ihr Late Check-out um 12:00 Uhr ist bestätigt.',
+    hello: (name) => 'Hallo' + (name ? ' ' + name : '') + ', der Platz ist noch frei.',
+    noteEarly: (time, standard, price) => 'Anreise ab ' + time + ' Uhr statt ' + standard + ' Uhr. Zwei Stunden mehr, ' + price + '.',
+    noteLate: (time, standard, price) => 'Abreise bis ' + time + ' Uhr statt ' + standard + ' Uhr. Zwei Stunden mehr, ' + price + '.'
+  },
+  fr: {
+    docTitle: 'Horaire d\'arrivée et de départ — Il Lupo Affitta',
+    languageLabel: 'Langue',
+    headingFallback: 'Heures supplémentaires',
+    offerFallback: 'Offre',
+    loading: 'Vérification de la disponibilité…',
+    working: 'Ouverture du paiement…',
+    pay: 'Payer €25',
+    footer: '2 places maximum par jour. L\'offre se termine à 18:00 la veille.',
+    sold_out: 'Plus de places pour cette date',
+    cutoff: 'Le délai est dépassé',
+    invalid: 'Ce lien n\'est pas valide.',
+    unavailable: 'Cette offre n\'est pas disponible pour la réservation.',
+    availability_failed: 'Nous ne pouvons pas vérifier la disponibilité pour le moment.',
+    payment_open_failed: 'Nous ne pouvons pas ouvrir le paiement. Réessayez dans un instant.',
+    preview: 'Aperçu local : le paiement s\'ouvre seulement depuis un vrai lien.',
+    previewDate: '15 juillet 2026',
+    paid_early: 'Paiement reçu. Votre Early Check-in à 13:00 est confirmé.',
+    paid_late: 'Paiement reçu. Votre Late Check-out à 12:00 est confirmé.',
+    hello: (name) => 'Bonjour' + (name ? ' ' + name : '') + ', la place est encore libre.',
+    noteEarly: (time, standard, price) => 'Arrivée dès ' + time + ' au lieu de ' + standard + '. Deux heures de plus, ' + price + '.',
+    noteLate: (time, standard, price) => 'Départ jusqu\'à ' + time + ' au lieu de ' + standard + '. Deux heures de plus, ' + price + '.'
+  },
+  es: {
+    docTitle: 'Horario de llegada y salida — Il Lupo Affitta',
+    languageLabel: 'Idioma',
+    headingFallback: 'Horas extra',
+    offerFallback: 'Oferta',
+    loading: 'Comprobando la disponibilidad…',
+    working: 'Abriendo el pago…',
+    pay: 'Pagar €25',
+    footer: 'Máximo 2 plazas al día. La oferta cierra a las 18:00 del día anterior.',
+    sold_out: 'No quedan plazas para esta fecha',
+    cutoff: 'El plazo ha terminado',
+    invalid: 'Este enlace no es válido.',
+    unavailable: 'Esta oferta no está disponible para la reserva.',
+    availability_failed: 'No podemos comprobar la disponibilidad en este momento.',
+    payment_open_failed: 'No podemos abrir el pago. Inténtelo de nuevo en un momento.',
+    preview: 'Vista previa local: el pago solo se abre desde un enlace real.',
+    previewDate: '15 de julio de 2026',
+    paid_early: 'Pago recibido. Su Early Check-in a las 13:00 está confirmado.',
+    paid_late: 'Pago recibido. Su Late Check-out a las 12:00 está confirmado.',
+    hello: (name) => 'Hola' + (name ? ' ' + name : '') + ', la plaza sigue libre.',
+    noteEarly: (time, standard, price) => 'Llegada desde las ' + time + ' en lugar de las ' + standard + '. Dos horas más, ' + price + '.',
+    noteLate: (time, standard, price) => 'Salida hasta las ' + time + ' en lugar de las ' + standard + '. Dos horas más, ' + price + '.'
+  }
 };
 
-const params = new URLSearchParams(location.search);
-const token = params.get('t') || params.get('token') || '';
-const checkout = (params.get('stripe_checkout') || '').toLowerCase();
-const sessionId = params.get('stripe_session_id') || params.get('session_id') || '';
+let activeLang = 'it';
+let previewMode = false;
 
 const title = document.getElementById('title');
 const lead = document.getElementById('lead');
@@ -143,11 +283,72 @@ const place = document.getElementById('place');
 const note = document.getElementById('note');
 const status = document.getElementById('status');
 const pay = document.getElementById('pay');
+const langSwitch = document.querySelector('.lang-switch');
+
+function normalizeLang(value) {
+  const raw = String(value || '').trim().toLowerCase().replace(/_/g, '-');
+  if (LANGS.indexOf(raw) >= 0) return raw;
+  const primary = raw.split('-')[0];
+  if (LANGS.indexOf(primary) >= 0 && raw.indexOf(primary + '-') === 0) return primary;
+  return '';
+}
+
+function browserLang() {
+  return normalizeLang(navigator.language) || 'en';
+}
+
+function pageParams() {
+  return new URLSearchParams(location.search);
+}
+
+function urlLang() {
+  return normalizeLang(pageParams().get('lang'));
+}
+
+function tokenValue() {
+  return pageParams().get('t') || pageParams().get('token') || '';
+}
+
+function text(key) {
+  const pack = COPY[activeLang] || COPY.en;
+  const value = pack[key];
+  return value !== undefined ? value : (COPY.en[key] || '');
+}
+
+function payLabel(priceLabel) {
+  return text('pay').replace('€25', priceLabel || '€25');
+}
+
+function setActiveLang(code) {
+  activeLang = normalizeLang(code) || 'en';
+  document.documentElement.lang = activeLang;
+  document.title = text('docTitle');
+  langSwitch.setAttribute('aria-label', text('languageLabel'));
+  langSwitch.querySelectorAll('button').forEach((button) => {
+    button.setAttribute('aria-current', button.dataset.lang === activeLang ? 'true' : 'false');
+  });
+  document.querySelector('footer').textContent = text('footer');
+}
+
+function selectLang(code) {
+  const next = normalizeLang(code);
+  if (!next || (next === activeLang && urlLang() === next)) return;
+  const params = pageParams();
+  params.set('lang', next);
+  history.replaceState(null, '', location.pathname + '?' + params.toString() + location.hash);
+  load();
+}
+
+langSwitch.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-lang]');
+  if (!button) return;
+  selectLang(button.dataset.lang);
+});
 
 function localPreviewName() {
   const host = location.hostname;
   if (host !== 'localhost' && host !== '127.0.0.1') return '';
-  const queryName = new URLSearchParams(location.search).get('preview') || '';
+  const queryName = pageParams().get('preview') || '';
   const hashName = (location.hash || '').replace(/^#preview-/, '');
   return queryName || hashName;
 }
@@ -162,23 +363,23 @@ function localPreview() {
     time: late ? '12:00' : '13:00',
     standard_time: late ? '10:00' : '15:00',
     price_label: '€25',
-    target_date_label: '15 luglio 2026',
+    target_date_label: text('previewDate'),
     property_name: 'Residenza Villa Margherita',
     room_name: 'Bilocale 202',
     guest_name: 'Mario'
   };
   if (name === 'offer' || name === 'late') return { state: 'available', offer: sample };
-  if (name === 'sold-out') return { state: 'sold_out', message: COPY.sold_out, offer: sample };
-  if (name === 'cutoff') return { state: 'cutoff', message: COPY.cutoff, offer: sample };
+  if (name === 'sold-out') return { state: 'sold_out', message: text('sold_out'), offer: sample };
+  if (name === 'cutoff') return { state: 'cutoff', message: text('cutoff'), offer: sample };
   if (name === 'paid') {
-    return { state: 'paid', message: 'Pagamento ricevuto. Early Check-in delle 13:00 è confermato.', offer: sample };
+    return { state: 'paid', message: text(late ? 'paid_late' : 'paid_early'), offer: sample };
   }
   return null;
 }
 
-function showStatus(kind, text) {
+function showStatus(kind, message) {
   status.className = 'status' + (kind ? ' ' + kind : '');
-  status.textContent = text;
+  status.textContent = message;
   status.classList.remove('hidden');
 }
 
@@ -186,30 +387,31 @@ function render(payload) {
   const offer = payload.offer || {};
   const state = payload.state || 'unavailable';
   const early = offer.type !== 'late';
-  title.textContent = offer.label || (early ? 'Early Check-in' : 'Late Check-out');
+  title.textContent = offer.label || text('headingFallback');
   if (offer.property_name) {
     details.classList.remove('hidden');
     when.textContent = offer.target_date_label || '';
     price.textContent = offer.price_label || '€25';
     place.innerHTML = '<b>' + escapeHtml(offer.property_name) + '</b><br>' + escapeHtml(offer.room_name || '');
-    const from = early ? 'dalle ' + (offer.time || '13:00') : 'fino alle ' + (offer.time || '12:00');
-    const standard = early ? (offer.standard_time || '15:00') : (offer.standard_time || '10:00');
-    note.textContent = (early ? 'Arrivo ' : 'Partenza ') + from + ' invece delle ' + standard + '. Due ore in più, ' + (offer.price_label || '€25') + '.';
+    const amount = offer.price_label || '€25';
+    note.textContent = early
+      ? text('noteEarly')(offer.time || '13:00', offer.standard_time || '15:00', amount)
+      : text('noteLate')(offer.time || '12:00', offer.standard_time || '10:00', amount);
   }
 
   pay.classList.add('hidden');
   pay.disabled = true;
   if (state === 'available') {
-    lead.textContent = 'Ciao' + (offer.guest_name ? ' ' + offer.guest_name : '') + ', il posto è ancora libero.';
+    lead.textContent = text('hello')(offer.guest_name || '');
     status.classList.add('hidden');
     pay.classList.remove('hidden');
     pay.disabled = false;
-    pay.textContent = 'Paga ' + (offer.price_label || '€25');
+    pay.textContent = payLabel(offer.price_label);
     return;
   }
 
-  const message = payload.message || COPY[state] || COPY.unavailable;
-  lead.textContent = offer.label || 'Offerta';
+  const message = payload.message || text(state) || text('unavailable');
+  lead.textContent = offer.label || text('offerFallback');
   showStatus(state === 'paid' ? 'good' : 'bad', message);
 }
 
@@ -227,64 +429,114 @@ async function postJson(path, body) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok && !payload.state) {
-    throw new Error(payload.message || 'Richiesta non riuscita');
+    throw new Error(payload.message || text('unavailable'));
   }
   return payload;
 }
 
+async function fetchOffer(lang) {
+  const query = new URLSearchParams();
+  query.set('t', tokenValue());
+  if (lang) query.set('lang', lang);
+  const response = await fetch('/.netlify/functions/get-upsell-offer?' + query.toString(), {
+    headers: { Accept: 'application/json' }
+  });
+  return response.json();
+}
+
+function showLoading() {
+  lead.textContent = text('loading');
+  status.classList.add('hidden');
+  pay.classList.add('hidden');
+}
+
 async function load() {
-  const preview = localPreview();
-  if (preview) {
-    render(preview);
-    pay.addEventListener('click', () => showStatus('', COPY.preview));
+  previewMode = false;
+  const requested = urlLang();
+  if (localPreviewName()) {
+    setActiveLang(requested || browserLang());
+    previewMode = true;
+    render(localPreview());
     return;
   }
-  if (!token) {
-    render({ state: 'invalid', message: COPY.invalid });
+  if (!tokenValue()) {
+    setActiveLang(requested || browserLang());
+    render({ state: 'invalid', message: text('invalid') });
     return;
   }
+
+  if (requested) setActiveLang(requested);
+  showLoading();
   try {
+    let offerPayload = null;
+    let lang = requested;
+    if (!lang) {
+      offerPayload = await fetchOffer('');
+      if (offerPayload.language_source === 'default') {
+        lang = browserLang();
+        setActiveLang(lang);
+        if (lang !== (normalizeLang(offerPayload.lang) || 'en')) {
+          offerPayload = await fetchOffer(lang);
+        }
+      } else {
+        lang = normalizeLang(offerPayload.lang) || 'en';
+        setActiveLang(lang);
+      }
+    }
+
+    const params = pageParams();
+    const checkout = (params.get('stripe_checkout') || '').toLowerCase();
+    const sessionId = params.get('stripe_session_id') || params.get('session_id') || '';
     if (sessionId) {
       const verified = await postJson('/.netlify/functions/verify-upsell-checkout', {
-        token: token,
-        session_id: sessionId
+        token: tokenValue(),
+        session_id: sessionId,
+        lang: lang
       });
       render(verified);
       if (verified.state === 'paid' || verified.state === 'paid_conflict') return;
     }
     if (checkout === 'cancelled') {
       const released = await postJson('/.netlify/functions/verify-upsell-checkout', {
-        token: token,
-        action: 'release'
+        token: tokenValue(),
+        action: 'release',
+        lang: lang
       });
       render(released);
       return;
     }
-    const response = await fetch('/.netlify/functions/get-upsell-offer?t=' + encodeURIComponent(token), {
-      headers: { Accept: 'application/json' }
-    });
-    const payload = await response.json();
-    render(payload);
+    if (!offerPayload || requested) offerPayload = await fetchOffer(lang);
+    render(offerPayload);
   } catch (error) {
-    render({ state: 'unavailable', message: 'Non riesco a controllare la disponibilità in questo momento.' });
+    if (!requested) setActiveLang(browserLang());
+    render({ state: 'unavailable', message: text('availability_failed') });
   }
 }
 
 pay.addEventListener('click', async () => {
+  if (previewMode) {
+    showStatus('', text('preview'));
+    return;
+  }
+  const token = tokenValue();
   if (!token || pay.disabled) return;
+  const priceLabel = price.textContent;
   pay.disabled = true;
-  pay.textContent = COPY.working;
+  pay.textContent = text('working');
   try {
-    const payload = await postJson('/.netlify/functions/create-upsell-checkout', { token: token });
+    const payload = await postJson('/.netlify/functions/create-upsell-checkout', {
+      token: token,
+      lang: activeLang
+    });
     if (payload.url) {
       location.href = payload.url;
       return;
     }
     render(payload);
   } catch (error) {
-    showStatus('bad', 'Non riesco ad aprire il pagamento. Riprova tra poco.');
+    showStatus('bad', text('payment_open_failed'));
     pay.disabled = false;
-    pay.textContent = 'Paga €25';
+    pay.textContent = payLabel(priceLabel);
   }
 });
 
