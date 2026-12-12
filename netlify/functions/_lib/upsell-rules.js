@@ -4,6 +4,14 @@
  * devono restare allineate a quella RPC e coprono i test senza database.
  */
 
+const {
+  appendOfferLang,
+  formatGuestDate,
+  guestFacingMessage: translateGuestMessage,
+  normalizeSupportedLang,
+  offerCopy,
+} = require('./upsell-i18n');
+
 const ROME_TZ = 'Europe/Rome';
 const UPSELL_PRICE_CENTS = 2500;
 const UPSELL_PRICE_EUR = 25;
@@ -333,17 +341,8 @@ function guestFacingState({ ownStatus, availabilityCode }) {
   return 'unavailable';
 }
 
-function guestFacingMessage(state, offerType) {
-  const type = normalizeOfferType(offerType);
-  const label = type === 'late' ? 'Late Check-out delle 12:00' : 'Early Check-in delle 13:00';
-  if (state === 'sold_out') return 'Posti esauriti per questa data';
-  if (state === 'cutoff') return 'Tempo scaduto';
-  if (state === 'paid') return `Pagamento ricevuto. ${label} è confermato.`;
-  if (state === 'paid_conflict') {
-    return 'Pagamento ricevuto, ma il posto non è più disponibile. Ti contattiamo noi.';
-  }
-  if (state === 'invalid') return 'Questo link non è valido.';
-  return 'Questa offerta non è disponibile per la prenotazione.';
+function guestFacingMessage(state, offerType, lang) {
+  return translateGuestMessage(state, offerType, lang);
 }
 
 function beds24FlagText(offerType) {
@@ -356,7 +355,8 @@ function beds24FlagText(offerType) {
 function beds24TimePatch(offerType) {
   const type = normalizeOfferType(offerType);
   if (type === 'early') return { arrivalTime: EARLY_TIME };
-  if (type === 'late') return { departureTime: LATE_TIME };
+  // Beds24 v2 ignora departureTime su POST /bookings. Il late check-out
+  // resta sul flag rosso, sulla nota e sulla riga fattura da €25.
   return {};
 }
 
@@ -367,40 +367,29 @@ function beds24PaidNote(offerType) {
 }
 
 function formatItalianDate(isoDate) {
-  const iso = normalizeIsoDate(isoDate);
-  if (!iso) return '';
-  const [year, month, day] = iso.split('-').map(Number);
-  return new Intl.DateTimeFormat('it-IT', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(Date.UTC(year, month - 1, day)));
+  return formatGuestDate(isoDate, 'it');
 }
 
-function buildGuestOfferMessage({ firstName, offerType, targetDate, offerUrl }) {
-  const type = normalizeOfferType(offerType);
-  const name = String(firstName || '').trim() || 'ospite';
-  const when = formatItalianDate(targetDate);
-  const cutoff = formatItalianDate(previousIsoDate(targetDate));
-  const intro = type === 'late'
-    ? `puoi uscire più tardi: Late Check-out fino alle 12:00 (invece delle 10:00) per il ${when}.`
-    : `puoi arrivare prima: Early Check-in dalle 13:00 (invece delle 15:00) per il ${when}.`;
-  const limit = type === 'late'
-    ? 'I posti sono limitati: massimo 2 al giorno e solo se l\'appartamento è libero.'
-    : 'I posti sono limitati: massimo 2 al giorno e solo se l\'appartamento è libero.';
+function buildGuestOfferMessage({ firstName, offerType, targetDate, offerUrl, lang }) {
+  const type = normalizeOfferType(offerType) === 'late' ? 'late' : 'early';
+  const code = normalizeSupportedLang(lang) || 'it';
+  const copy = offerCopy(code);
+  const name = String(firstName || '').trim() || copy.fallbackName;
+  const when = formatGuestDate(targetDate, code);
+  const cutoff = formatGuestDate(previousIsoDate(targetDate), code);
+  const url = appendOfferLang(offerUrl, code);
   return [
-    `Ciao ${name},`,
+    copy.greeting(name),
     '',
-    intro,
+    copy[type](when),
     '',
-    'Costo: €25 per 2 ore in più.',
-    limit,
+    copy.price,
+    copy.limit,
     '',
-    `Conferma e paga entro le 18:00 del ${cutoff}:`,
-    String(offerUrl || '').trim(),
+    copy.confirm(cutoff),
+    url,
     '',
-    'Il Lupo Affitta',
+    copy.signoff,
   ].join('\n');
 }
 
@@ -450,9 +439,11 @@ function invoiceAlreadyHasUpsell(items, offerType) {
 
 function timeAlreadyApplied(booking, offerType) {
   const type = normalizeOfferType(offerType);
-  const value = type === 'late' ? booking?.departureTime : booking?.arrivalTime;
-  const expected = type === 'late' ? LATE_TIME : EARLY_TIME;
-  return String(value || '').trim().startsWith(expected);
+  // Il late non rilegge departureTime: Beds24 v2 non lo salva. Se il flag
+  // c'è già, la nota e la riga da €25 evitano una seconda scrittura.
+  if (type === 'late') return true;
+  if (type !== 'early') return false;
+  return String(booking?.arrivalTime || '').trim().startsWith(EARLY_TIME);
 }
 
 function flagAlreadyApplied(booking, offerType) {
@@ -478,6 +469,7 @@ module.exports = {
   UPSELL_ZONE_DAILY_CAP,
   VILLA_MARGHERITA_PROPERTY_ID,
   addIsoDays,
+  appendOfferLang,
   appendUniqueLine,
   assessUpsellBooking,
   beds24FlagText,

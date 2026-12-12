@@ -1,7 +1,21 @@
 const assert = require('assert');
 const crypto = require('crypto');
+const { paidUpsellAttempts, paidUpsellInvoiceBody } = require('../upsell-beds24');
+const {
+  SUPPORTED_LANGS,
+  appendOfferLang,
+  detectGuestLanguage,
+  readRequestLang,
+  resolveGuestLanguage,
+  stripeCheckoutLocale,
+  upsellProductName,
+} = require('../upsell-i18n');
 const { signUpsellToken, verifyUpsellToken } = require('../upsell-token');
-const { verifyStripeWebhookSignature } = require('../upsell-stripe');
+const {
+  createUpsellCheckoutSession,
+  evaluateUpsellCheckoutSession,
+  verifyStripeWebhookSignature,
+} = require('../upsell-stripe');
 const {
   EXCLUDED_UPSELL_PROPERTIES,
   MONTEFELTRO_PROPERTY_ID,
@@ -15,12 +29,14 @@ const {
   classifyUpsellZone,
   cutoffInstant,
   evaluateSlot,
+  flagAlreadyApplied,
   guestFacingMessage,
   guestFacingState,
   isEarlySendDay,
   isLateSendDay,
   isOfferOpen,
   romeIsoDate,
+  timeAlreadyApplied,
 } = require('../upsell-rules');
 
 const tests = [];
@@ -253,7 +269,7 @@ test('flag, orario e messaggi usano i testi operativi', () => {
   assert.strictEqual(beds24FlagText('early'), 'IMPORTANTE: EARLY CHECK-IN 13:00');
   assert.strictEqual(beds24FlagText('late'), 'IMPORTANTE: LATE CHECK-OUT 12:00');
   assert.deepStrictEqual(beds24TimePatch('early'), { arrivalTime: '13:00' });
-  assert.deepStrictEqual(beds24TimePatch('late'), { departureTime: '12:00' });
+  assert.deepStrictEqual(beds24TimePatch('late'), {});
 
   const guest = buildGuestOfferMessage({
     firstName: 'Ada',
@@ -261,9 +277,10 @@ test('flag, orario e messaggi usano i testi operativi', () => {
     targetDate: '2026-07-16',
     offerUrl: 'https://example.test/upsell.html?t=abc',
   });
+  assert.ok(guest.startsWith('Ciao Ada,'));
   assert.ok(guest.includes('13:00'));
   assert.ok(guest.includes('€25'));
-  assert.ok(guest.includes('https://example.test/upsell.html?t=abc'));
+  assert.ok(guest.includes('https://example.test/upsell.html?t=abc&lang=it'));
 
   const alert = buildStaffWhatsAppMessage({
     offerType: 'late',
@@ -290,6 +307,277 @@ test('il token dell\'offerta è firmato e non si può alterare', () => {
   const [body, signature] = token.split('.');
   assert.strictEqual(verifyUpsellToken(`${body}.${signature.slice(0, -1)}a`, secret), null);
   assert.strictEqual(verifyUpsellToken('non-un-token', secret), null);
+});
+
+test('la lingua ospite esce da lang, country e country2, altrimenti è inglese', () => {
+  const cases = [
+    [{ lang: 'it' }, 'it', 'booking'],
+    [{ lang: 'IT' }, 'it', 'booking'],
+    [{ lang: 'it-IT' }, 'it', 'booking'],
+    [{ lang: 'italiano' }, 'it', 'booking'],
+    [{ country: 'IT' }, 'it', 'booking'],
+    [{ country: 'Italy' }, 'it', 'booking'],
+    [{ country: 'Italia' }, 'it', 'booking'],
+    [{ country2: 'SM' }, 'it', 'booking'],
+    [{ country: 'VA' }, 'it', 'booking'],
+    [{ lang: 'de' }, 'de', 'booking'],
+    [{ lang: 'de-AT' }, 'de', 'booking'],
+    [{ lang: 'deutsch' }, 'de', 'booking'],
+    [{ country: 'DE' }, 'de', 'booking'],
+    [{ country: 'AT' }, 'de', 'booking'],
+    [{ country2: 'LI' }, 'de', 'booking'],
+    [{ country: 'Germany' }, 'de', 'booking'],
+    [{ country: 'Austria' }, 'de', 'booking'],
+    [{ lang: 'fr' }, 'fr', 'booking'],
+    [{ lang: 'fr-FR' }, 'fr', 'booking'],
+    [{ lang: 'français' }, 'fr', 'booking'],
+    [{ country: 'FR' }, 'fr', 'booking'],
+    [{ country: 'MC' }, 'fr', 'booking'],
+    [{ country: 'LU' }, 'fr', 'booking'],
+    [{ country: 'France' }, 'fr', 'booking'],
+    [{ lang: 'es' }, 'es', 'booking'],
+    [{ lang: 'es-MX' }, 'es', 'booking'],
+    [{ lang: 'español' }, 'es', 'booking'],
+    [{ country: 'ES' }, 'es', 'booking'],
+    [{ country: 'MX' }, 'es', 'booking'],
+    [{ country: 'AR' }, 'es', 'booking'],
+    [{ country: 'CO' }, 'es', 'booking'],
+    [{ country: 'CL' }, 'es', 'booking'],
+    [{ country: 'PE' }, 'es', 'booking'],
+    [{ country: 'Spain' }, 'es', 'booking'],
+    [{ country: 'España' }, 'es', 'booking'],
+    [{ country: 'Espana' }, 'es', 'booking'],
+    [{ lang: 'en', country: 'IT' }, 'en', 'booking'],
+    [{ lang: 'en-GB' }, 'en', 'booking'],
+    [{ lang: 'nl', country: 'DE' }, 'de', 'booking'],
+    [{ lang: 'pt', country: 'ES' }, 'es', 'booking'],
+    [{ country: 'US' }, 'en', 'default'],
+    [{ lang: 'nl', country: 'NL' }, 'en', 'default'],
+    [{ country: 'United States', country2: 'IT' }, 'it', 'booking'],
+    [{}, 'en', 'default'],
+  ];
+  cases.forEach(([booking, lang, source]) => {
+    assert.deepStrictEqual(detectGuestLanguage(booking), { lang, source }, JSON.stringify(booking));
+  });
+
+  assert.deepStrictEqual(
+    resolveGuestLanguage({ booking: { country: 'IT' }, override: 'de' }),
+    { lang: 'de', source: 'override' },
+  );
+  assert.deepStrictEqual(
+    resolveGuestLanguage({ booking: { country: 'IT' }, override: 'de-AT' }),
+    { lang: 'de', source: 'override' },
+  );
+  assert.deepStrictEqual(
+    resolveGuestLanguage({ booking: { country: 'IT' }, override: 'xx' }),
+    { lang: 'it', source: 'booking' },
+  );
+  assert.strictEqual(readRequestLang({ queryStringParameters: { lang: 'fr' } }, {}), 'fr');
+  assert.strictEqual(readRequestLang({ queryStringParameters: {} }, { lang: 'es' }), 'es');
+  assert.strictEqual(readRequestLang({ queryStringParameters: { lang: 'nope' } }, { lang: 'es' }), '');
+  assert.deepStrictEqual(SUPPORTED_LANGS, ['it', 'en', 'de', 'fr', 'es']);
+});
+
+test('il messaggio ospite è tradotto e il link tiene il token con &lang=', () => {
+  const token = 'aaa.bbb-ccc_ddd';
+  const offerUrl = `https://example.test/upsell.html?t=${token}`;
+  const markers = {
+    it: ['Ciao Ada,', '16 luglio 2026', '15 luglio 2026', 'appartamento'],
+    en: ['Hello Ada,', '16 July 2026', '15 July 2026', 'apartment'],
+    de: ['Hallo Ada,', '16. Juli 2026', '15. Juli 2026', 'Wohnung'],
+    fr: ['Bonjour Ada,', '16 juillet 2026', '15 juillet 2026', 'appartement'],
+    es: ['Hola Ada,', '16 de julio de 2026', '15 de julio de 2026', 'apartamento'],
+  };
+  const greetings = ['Ciao ', 'Hello ', 'Hallo ', 'Bonjour ', 'Hola '];
+  SUPPORTED_LANGS.forEach((lang) => {
+    ['early', 'late'].forEach((offerType) => {
+      const message = buildGuestOfferMessage({
+        firstName: 'Ada',
+        offerType,
+        targetDate: '2026-07-16',
+        offerUrl,
+        lang,
+      });
+      markers[lang].forEach((piece) => assert.ok(message.includes(piece), `${lang} ${piece}`));
+      assert.ok(message.includes('€25'));
+      assert.ok(message.includes('18:00'));
+      assert.ok(message.includes(offerType === 'late' ? '12:00' : '13:00'));
+      assert.ok(message.includes(offerType === 'late' ? '10:00' : '15:00'));
+      assert.ok(message.includes(`${offerUrl}&lang=${lang}`));
+      assert.ok(message.endsWith('Il Lupo Affitta'));
+      greetings.forEach((greeting) => {
+        if (!markers[lang][0].startsWith(greeting)) assert.ok(!message.includes(greeting));
+      });
+    });
+  });
+
+  const retargeted = appendOfferLang(`${offerUrl}&lang=it#piano`, 'es');
+  assert.strictEqual(retargeted, `${offerUrl}&lang=es#piano`);
+  assert.strictEqual(appendOfferLang(retargeted, 'es'), retargeted);
+
+  const lateDe = buildGuestOfferMessage({
+    firstName: '',
+    offerType: 'late',
+    targetDate: '2026-08-02',
+    offerUrl,
+    lang: 'de',
+  });
+  assert.ok(lateDe.startsWith('Hallo Gast,'));
+  assert.ok(lateDe.includes('2. August 2026'));
+  assert.ok(lateDe.includes('1. August 2026'));
+});
+
+test('i messaggi verso l\'ospite esistono in tutte e cinque le lingue', () => {
+  assert.strictEqual(guestFacingMessage('cutoff'), 'Tempo scaduto');
+  assert.strictEqual(guestFacingMessage('sold_out'), 'Posti esauriti per questa data');
+  assert.strictEqual(guestFacingMessage('paid', 'early', 'it'), 'Pagamento ricevuto. Early Check-in delle 13:00 è confermato.');
+  assert.strictEqual(guestFacingMessage('paid', 'late', 'it'), 'Pagamento ricevuto. Late Check-out delle 12:00 è confermato.');
+  assert.strictEqual(guestFacingMessage('paid_conflict', 'early', 'it'), 'Pagamento ricevuto, ma il posto non è più disponibile. Ti contattiamo noi.');
+  assert.strictEqual(guestFacingMessage('invalid', '', 'it'), 'Questo link non è valido.');
+
+  const keys = ['sold_out', 'cutoff', 'invalid', 'unavailable', 'paid_conflict', 'availability_failed', 'payment_open_failed', 'payment_confirm_failed', 'session_missing', 'amount_mismatch'];
+  const seen = {};
+  SUPPORTED_LANGS.forEach((lang) => {
+    keys.forEach((key) => {
+      const message = guestFacingMessage(key, 'early', lang);
+      assert.ok(message && message.length > 8, `${lang} ${key}`);
+      seen[key] = seen[key] || new Set();
+      seen[key].add(message);
+    });
+    assert.ok(guestFacingMessage('paid', 'early', lang).includes('13:00'));
+    assert.ok(guestFacingMessage('paid', 'late', lang).includes('12:00'));
+  });
+  keys.forEach((key) => assert.strictEqual(seen[key].size, 5, key));
+
+  const alert = buildStaffWhatsAppMessage({
+    offerType: 'late',
+    propertyName: 'Pesaro',
+    roomName: '20',
+    targetDate: '2026-08-02',
+    guestName: 'Ada',
+    bookingId: '1',
+  });
+  assert.ok(alert.startsWith('IMPORTANTE:'));
+  assert.ok(alert.includes('2 agosto 2026'));
+  assert.ok(!alert.includes('Zahlung'));
+  assert.strictEqual(beds24FlagText('late'), 'IMPORTANTE: LATE CHECK-OUT 12:00');
+});
+
+test('Beds24 v2 non manda departureTime e non riscrive il late già segnato', () => {
+  const lateBooking = {
+    id: 44,
+    notes: 'nota',
+    departureTime: '10:00',
+    flagText: 'IMPORTANTE: LATE CHECK-OUT 12:00',
+    flagColor: 'ff0000',
+  };
+  assert.strictEqual(timeAlreadyApplied(lateBooking, 'late'), true);
+  assert.strictEqual(timeAlreadyApplied({ departureTime: '12:00' }, 'late'), true);
+  assert.strictEqual(timeAlreadyApplied({ departureTime: '' }, 'late'), true);
+  assert.strictEqual(flagAlreadyApplied(lateBooking, 'late'), true);
+  assert.strictEqual(timeAlreadyApplied({ arrivalTime: '15:00' }, 'early'), false);
+  assert.strictEqual(timeAlreadyApplied({ arrivalTime: '13:00' }, 'early'), true);
+
+  const attempts = paidUpsellAttempts({ id: '44', notes: '' }, 'late');
+  assert.strictEqual(attempts.length, 3);
+  attempts.forEach((attempt) => {
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(attempt.body, 'departureTime'), false);
+    assert.strictEqual(attempt.body.flagColor, 'ff0000');
+    assert.strictEqual(attempt.body.flagText, 'IMPORTANTE: LATE CHECK-OUT 12:00');
+  });
+  assert.ok(attempts[0].body.notes.includes('IMPORTANTE: LATE CHECK-OUT 12:00 — pagato 25.00 EUR'));
+
+  const early = paidUpsellAttempts({ id: 7, notes: '' }, 'early');
+  assert.strictEqual(early[0].body.arrivalTime, '13:00');
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(early[0].body, 'departureTime'), false);
+
+  const invoice = paidUpsellInvoiceBody({ id: 44 }, 'late');
+  assert.strictEqual(invoice.invoiceItems[0].description, 'IMPORTANTE: LATE CHECK-OUT 12:00');
+  assert.strictEqual(invoice.invoiceItems[0].amount, 25);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(invoice, 'departureTime'), false);
+});
+
+test('Stripe Checkout usa locale e nomi prodotto della lingua ospite', async () => {
+  const originalFetch = global.fetch;
+  const lateNames = {
+    it: 'Late check-out ore 12:00',
+    en: 'Late check-out at 12:00',
+    de: 'Late Check-out um 12:00 Uhr',
+    fr: 'Late check-out à 12:00',
+    es: 'Late check-out a las 12:00',
+  };
+  try {
+    for (const lang of SUPPORTED_LANGS) {
+      let body = '';
+      global.fetch = async (_url, options) => {
+        body = options.body;
+        return {
+          ok: true,
+          text: async () => JSON.stringify({
+            id: `cs_test_${lang}`,
+            url: `https://checkout.stripe.com/pay/${lang}`,
+          }),
+        };
+      };
+      const productName = upsellProductName('early', lang);
+      const session = await createUpsellCheckoutSession({
+        secretKey: 'sk_test',
+        successUrl: 'https://example.test/upsell.html?stripe_checkout=success',
+        cancelUrl: 'https://example.test/upsell.html?stripe_checkout=cancelled',
+        bookingId: '9',
+        offerType: 'early',
+        productName,
+        productDescription: `Villa · ${lang}`,
+        locale: stripeCheckoutLocale(lang),
+      });
+      const params = new URLSearchParams(body);
+      assert.strictEqual(session.id, `cs_test_${lang}`);
+      assert.strictEqual(params.get('locale'), lang);
+      assert.strictEqual(params.get('line_items[0][price_data][product_data][name]'), productName);
+      assert.strictEqual(params.get('line_items[0][price_data][product_data][description]'), `Villa · ${lang}`);
+      assert.strictEqual(upsellProductName('late', lang), lateNames[lang]);
+    }
+  } finally {
+    global.fetch = originalFetch;
+  }
+
+  assert.strictEqual(upsellProductName('early', 'it'), 'Early check-in ore 13:00');
+  assert.strictEqual(stripeCheckoutLocale(''), 'it');
+  assert.strictEqual(stripeCheckoutLocale('de-DE'), 'de');
+
+  const italian = evaluateUpsellCheckoutSession({
+    metadata: { kind: 'other' },
+    currency: 'eur',
+    amount_total: 2500,
+    payment_status: 'paid',
+    status: 'complete',
+  }, { bookingId: '1', offerType: 'early' });
+  assert.strictEqual(italian.message, 'Pagamento non associato a questo servizio.');
+
+  const german = evaluateUpsellCheckoutSession({
+    metadata: { kind: 'other' },
+    currency: 'eur',
+    amount_total: 2500,
+    payment_status: 'paid',
+    status: 'complete',
+  }, { bookingId: '1', offerType: 'late' }, 'de');
+  assert.strictEqual(german.message, guestFacingMessage('unexpected_session', 'late', 'de'));
+  assert.ok(german.message.includes('Zahlung'));
+});
+
+test('send-upsell-offers-run è il wrapper HTTP non schedulato', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const wrapper = fs.readFileSync(path.join(__dirname, '../../send-upsell-offers-run.js'), 'utf8');
+  const scheduled = fs.readFileSync(path.join(__dirname, '../../send-upsell-offers.js'), 'utf8');
+  assert.ok(wrapper.includes("require('./send-upsell-offers')"));
+  assert.ok(wrapper.includes('exports.handler'));
+  assert.ok(wrapper.includes('x-internal-key'));
+  assert.ok(!/schedule\s*:/.test(wrapper));
+  assert.ok(!/exports\.config/.test(wrapper));
+  assert.ok(scheduled.includes('internalAuthorized'));
+  assert.ok(/exports\.config\s*=/.test(scheduled));
+  assert.ok(scheduled.includes('schedule: SCHEDULE'));
 });
 
 test('la firma del webhook Stripe accetta solo il payload originale', () => {

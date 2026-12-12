@@ -6,7 +6,13 @@ const {
   reserveUpsellSlot,
 } = require('./_lib/upsell-db');
 const { json, readJson, resolvePortalBaseUrl } = require('./_lib/upsell-http');
-const { guestFacingMessage } = require('./_lib/upsell-rules');
+const {
+  guestFacingMessage,
+  readRequestLang,
+  resolveGuestLanguage,
+  stripeCheckoutLocale,
+  upsellProductName,
+} = require('./_lib/upsell-i18n');
 const {
   createUpsellCheckoutSession,
   retrieveUpsellCheckoutSession,
@@ -20,21 +26,51 @@ exports.handler = async (event) => {
   let supabase;
   let releaseTarget = null;
   let sessionCreated = false;
+  let spoken = resolveGuestLanguage({});
   try {
     const body = readJson(event);
+    const requested = readRequestLang(event, body);
+    spoken = resolveGuestLanguage({ override: requested });
     const token = String(body.token || body.t || '').trim();
-    if (!token) return json(400, { ok: false, state: 'invalid', message: guestFacingMessage('invalid') });
+    if (!token) {
+      return json(400, {
+        ok: false,
+        state: 'invalid',
+        message: guestFacingMessage('invalid', '', spoken.lang),
+        lang: spoken.lang,
+        language_source: spoken.source,
+      });
+    }
     if (!stripeSecretKey()) {
-      return json(503, { ok: false, state: 'unavailable', message: 'Pagamento non disponibile in questo momento.' });
+      return json(503, {
+        ok: false,
+        state: 'unavailable',
+        message: guestFacingMessage('payment_unavailable', '', spoken.lang),
+        lang: spoken.lang,
+        language_source: spoken.source,
+      });
     }
 
     const baseUrl = resolvePortalBaseUrl(event);
-    if (!baseUrl) return json(500, { ok: false, message: 'URL del portale non configurato.' });
+    if (!baseUrl) {
+      return json(500, {
+        ok: false,
+        message: guestFacingMessage('portal_unconfigured', '', spoken.lang),
+        lang: spoken.lang,
+        language_source: spoken.source,
+      });
+    }
 
     supabase = requireSupabaseAdmin();
-    const context = await loadOfferContext({ supabase, token });
+    const context = await loadOfferContext({ supabase, token, lang: requested });
     if (context.state === 'invalid') {
-      return json(404, { ok: false, state: 'invalid', message: context.message });
+      return json(404, {
+        ok: false,
+        state: 'invalid',
+        message: context.message,
+        lang: context.lang,
+        language_source: context.languageSource,
+      });
     }
     if (context.state !== 'available') {
       return json(409, {
@@ -42,6 +78,8 @@ exports.handler = async (event) => {
         state: context.state,
         message: context.message,
         offer: context.offer,
+        lang: context.lang,
+        language_source: context.languageSource,
       });
     }
 
@@ -59,23 +97,48 @@ exports.handler = async (event) => {
       roomName: context.offer.room_name,
     });
     if (reserved?.code === 'already_paid') {
-      return json(200, { ok: true, state: 'paid', message: guestFacingMessage('paid', context.offerType), offer: context.offer });
+      return json(200, {
+        ok: true,
+        state: 'paid',
+        message: guestFacingMessage('paid', context.offerType, context.lang),
+        offer: context.offer,
+        lang: context.lang,
+        language_source: context.languageSource,
+      });
     }
     if (reserved?.code === 'paid_conflict') {
-      return json(409, { ok: false, state: 'paid_conflict', message: guestFacingMessage('paid_conflict', context.offerType) });
+      return json(409, {
+        ok: false,
+        state: 'paid_conflict',
+        message: guestFacingMessage('paid_conflict', context.offerType, context.lang),
+        lang: context.lang,
+        language_source: context.languageSource,
+      });
     }
     if (!reserved?.ok) {
       const state = reserved?.code === 'unit_collision' || reserved?.code === 'zone_cap' ? 'sold_out' : 'unavailable';
-      return json(409, { ok: false, state, message: guestFacingMessage(state, context.offerType) });
+      return json(409, {
+        ok: false,
+        state,
+        message: guestFacingMessage(state, context.offerType, context.lang),
+        lang: context.lang,
+        language_source: context.languageSource,
+      });
     }
 
     const existingUrl = await reusableSessionUrl(reserved.stripe_session_id);
     if (existingUrl) {
-      return json(200, { ok: true, state: 'checkout', url: existingUrl });
+      return json(200, {
+        ok: true,
+        state: 'checkout',
+        url: existingUrl,
+        lang: context.lang,
+        language_source: context.languageSource,
+      });
     }
 
     releaseTarget = { bookingId: context.bookingId, offerType: context.offerType };
-    const urls = checkoutUrls(baseUrl, token);
+    const urls = checkoutUrls(baseUrl, token, context.lang);
     const session = await createSessionWithFallback({
       reservationId: reserved.reservation_id,
       bookingId: context.bookingId,
@@ -83,16 +146,23 @@ exports.handler = async (event) => {
       zone: context.decision.zone,
       targetDate: context.decision.targetDate,
       customerEmail: context.guestEmail,
-      productName: context.offerType === 'late' ? 'Late check-out ore 12:00' : 'Early check-in ore 13:00',
-      productDescription: `${context.offer.property_name} · ${context.offer.target_date_label}`,
-      idempotencyKey: `upsell-${reserved.reservation_id}-${reserved.stripe_session_id || 'new'}`,
+      productName: upsellProductName(context.offerType, context.lang),
+      productDescription: [context.offer.property_name, context.offer.target_date_label].filter(Boolean).join(' · '),
+      locale: stripeCheckoutLocale(context.lang),
+      idempotencyKey: `upsell-${reserved.reservation_id}-${reserved.stripe_session_id || 'new'}-${context.lang}`,
       successUrl: urls.successUrl,
       cancelUrl: urls.cancelUrl,
     });
 
     sessionCreated = true;
     await attachUpsellStripeSession(supabase, reserved.reservation_id, session.id);
-    return json(200, { ok: true, state: 'checkout', url: session.url });
+    return json(200, {
+      ok: true,
+      state: 'checkout',
+      url: session.url,
+      lang: context.lang,
+      language_source: context.languageSource,
+    });
   } catch (error) {
     console.error('[create-upsell-checkout]', error.message);
     if (supabase && releaseTarget && !sessionCreated) {
@@ -105,7 +175,9 @@ exports.handler = async (event) => {
     return json(error.statusCode || 500, {
       ok: false,
       state: 'unavailable',
-      message: 'Non riesco ad aprire il pagamento in questo momento.',
+      message: guestFacingMessage('payment_open_failed', '', spoken.lang),
+      lang: spoken.lang,
+      language_source: spoken.source,
     });
   }
 };
@@ -135,9 +207,10 @@ async function createSessionWithFallback(input) {
   }
 }
 
-function checkoutUrls(baseUrl, token) {
+function checkoutUrls(baseUrl, token, lang) {
   const page = new URL('/upsell.html', `${baseUrl.replace(/\/+$/, '')}/`);
   page.searchParams.set('t', token);
+  if (lang) page.searchParams.set('lang', lang);
   const cancel = new URL(page.toString());
   cancel.searchParams.set('stripe_checkout', 'cancelled');
   const success = new URL(page.toString());

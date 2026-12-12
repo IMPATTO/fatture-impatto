@@ -5,9 +5,14 @@ const {
 } = require('./upsell-db');
 const { verifyUpsellToken } = require('./upsell-token');
 const {
-  assessUpsellBooking,
-  formatItalianDate,
+  formatGuestDate,
   guestFacingMessage,
+  guestFallbackName,
+  guestPlaceFallback,
+  resolveGuestLanguage,
+} = require('./upsell-i18n');
+const {
+  assessUpsellBooking,
   guestFacingState,
   normalizeIsoDate,
   normalizeOfferType,
@@ -19,9 +24,9 @@ const {
   UPSELL_PRICE_EUR,
 } = require('./upsell-rules');
 
-function guestName(booking, reservation) {
+function guestName(booking, reservation, lang) {
   const fromBooking = [booking?.firstName, booking?.lastName].filter(Boolean).join(' ').trim();
-  return fromBooking || String(reservation?.guest_name || '').trim() || 'Ospite';
+  return fromBooking || String(reservation?.guest_name || '').trim() || guestFallbackName(lang);
 }
 
 function mapReservation(row) {
@@ -55,21 +60,32 @@ async function propertyNames(propertyId, roomId) {
   }
 }
 
-async function loadOfferContext({ supabase, token, now = new Date() }) {
+async function loadOfferContext({ supabase, token, now = new Date(), lang } = {}) {
   const parsed = verifyUpsellToken(token);
   if (!parsed) {
-    return { state: 'invalid', message: guestFacingMessage('invalid') };
+    const language = resolveGuestLanguage({ override: lang });
+    return {
+      state: 'invalid',
+      message: guestFacingMessage('invalid', '', language.lang),
+      lang: language.lang,
+      languageSource: language.source,
+    };
   }
 
   const booking = await fetchBooking(parsed.bookingId);
   if (!booking) {
+    const language = resolveGuestLanguage({ override: lang });
     return {
       state: 'unavailable',
-      message: guestFacingMessage('unavailable', parsed.offerType),
+      message: guestFacingMessage('unavailable', parsed.offerType, language.lang),
       bookingId: parsed.bookingId,
       offerType: parsed.offerType,
+      lang: language.lang,
+      languageSource: language.source,
     };
   }
+
+  const language = resolveGuestLanguage({ booking, override: lang });
 
   const names = await propertyNames(booking.propertyId, booking.roomId);
   const preview = assessUpsellBooking({
@@ -105,8 +121,8 @@ async function loadOfferContext({ supabase, token, now = new Date() }) {
     availabilityCode: decision.code,
   });
 
-  const propertyName = names.propertyName || own?.propertyName || `Struttura ${booking.propertyId || ''}`.trim();
-  const roomName = names.roomName || own?.roomName || `Camera ${booking.roomId || ''}`.trim();
+  const propertyName = names.propertyName || own?.propertyName || guestPlaceFallback('property', booking.propertyId, language.lang);
+  const roomName = names.roomName || own?.roomName || guestPlaceFallback('room', booking.roomId, language.lang);
   const offer = {
     type: parsed.offerType,
     label: parsed.offerType === 'late' ? 'Late Check-out' : 'Early Check-in',
@@ -115,16 +131,16 @@ async function loadOfferContext({ supabase, token, now = new Date() }) {
     price_cents: UPSELL_PRICE_CENTS,
     price_label: `€${UPSELL_PRICE_EUR}`,
     target_date: decision.targetDate || preview.targetDate || '',
-    target_date_label: formatItalianDate(decision.targetDate || preview.targetDate || ''),
+    target_date_label: formatGuestDate(decision.targetDate || preview.targetDate || '', language.lang),
     property_name: propertyName,
     room_name: roomName,
-    guest_name: guestName(booking, own),
+    guest_name: guestName(booking, own, language.lang),
     zone: decision.zone || preview.zone || null,
   };
 
   return {
     state,
-    message: state === 'available' ? '' : guestFacingMessage(state, parsed.offerType),
+    message: state === 'available' ? '' : guestFacingMessage(state, parsed.offerType, language.lang),
     offer,
     booking,
     bookingId: String(booking.id),
@@ -132,6 +148,8 @@ async function loadOfferContext({ supabase, token, now = new Date() }) {
     decision,
     own,
     guestEmail: String(booking.email || '').trim(),
+    lang: language.lang,
+    languageSource: language.source,
   };
 }
 
@@ -141,6 +159,8 @@ function publicOfferPayload(context) {
     state: context.state,
     message: context.message || '',
     offer: context.offer || null,
+    lang: context.lang || 'en',
+    language_source: context.languageSource || 'default',
   };
 }
 

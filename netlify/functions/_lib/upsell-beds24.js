@@ -198,6 +198,55 @@ function errorText(payload) {
   return JSON.stringify(payload || {}).slice(0, 800);
 }
 
+function paidUpsellAttempts(booking, offerType) {
+  const flagText = beds24FlagText(offerType);
+  const note = beds24PaidNote(offerType);
+  const timePatch = beds24TimePatch(offerType);
+  const id = beds24Id(booking?.id);
+  return [
+    {
+      name: 'flag_time_note',
+      body: {
+        id,
+        flagColor: 'ff0000',
+        flagText,
+        ...timePatch,
+        notes: appendUniqueLine(booking?.notes, note),
+      },
+    },
+    {
+      name: 'flag_time',
+      body: {
+        id,
+        flagColor: 'ff0000',
+        flagText,
+        ...timePatch,
+      },
+    },
+    {
+      name: 'flag_only',
+      body: {
+        id,
+        flagColor: 'ff0000',
+        flagText,
+      },
+    },
+  ];
+}
+
+function paidUpsellInvoiceBody(booking, offerType) {
+  return {
+    id: beds24Id(booking?.id),
+    invoiceItems: [{
+      type: 'charge',
+      description: beds24FlagText(offerType),
+      qty: 1,
+      amount: 25,
+      vatRate: 0,
+    }],
+  };
+}
+
 async function applyPaidUpsell({ booking, offerType }) {
   const propertyId = String(booking?.propertyId || '').trim();
   const lock = buildBeds24WriteLockError(propertyId);
@@ -208,48 +257,18 @@ async function applyPaidUpsell({ booking, offerType }) {
     };
   }
 
-  const flagText = beds24FlagText(offerType);
-  const note = beds24PaidNote(offerType);
-  const timePatch = beds24TimePatch(offerType);
   const fresh = booking?.invoiceItems || booking?.notes || booking?.flagText
     ? booking
     : await fetchBooking(booking?.id);
   const current = fresh || booking || {};
+  const subject = { id: current.id || booking?.id, notes: current.notes };
   const flagDone = flagAlreadyApplied(current, offerType);
   const timeDone = timeAlreadyApplied(current, offerType);
 
   let flagStatus = flagDone && timeDone ? 'applied' : 'failed';
   let flagDetail = null;
   if (!(flagDone && timeDone)) {
-    const attempts = [
-      {
-        name: 'flag_time_note',
-        body: {
-          id: beds24Id(current.id || booking.id),
-          flagColor: 'ff0000',
-          flagText,
-          ...timePatch,
-          notes: appendUniqueLine(current.notes, note),
-        },
-      },
-      {
-        name: 'flag_time',
-        body: {
-          id: beds24Id(current.id || booking.id),
-          flagColor: 'ff0000',
-          flagText,
-          ...timePatch,
-        },
-      },
-      {
-        name: 'flag_only',
-        body: {
-          id: beds24Id(current.id || booking.id),
-          flagColor: 'ff0000',
-          flagText,
-        },
-      },
-    ];
+    const attempts = paidUpsellAttempts(subject, offerType);
 
     for (const attempt of attempts) {
       const { response, payload } = await postBooking(attempt.body);
@@ -266,16 +285,7 @@ async function applyPaidUpsell({ booking, offerType }) {
     if (invoiceAlreadyHasUpsell(current.invoiceItems, offerType)) {
       invoiceStatus = 'present';
     } else {
-      const { response, payload } = await postBooking({
-        id: beds24Id(current.id || booking.id),
-        invoiceItems: [{
-          type: 'charge',
-          description: flagText,
-          qty: 1,
-          amount: 25,
-          vatRate: 0,
-        }],
-      });
+      const { response, payload } = await postBooking(paidUpsellInvoiceBody(subject, offerType));
       invoiceStatus = postSucceeded(response, payload) ? 'added' : 'failed';
       if (invoiceStatus === 'failed' && flagStatus === 'applied') flagStatus = 'partial';
       flagDetail = {
@@ -298,5 +308,7 @@ module.exports = {
   fetchBookingsInWindow,
   fetchProperties,
   indexProperties,
+  paidUpsellAttempts,
+  paidUpsellInvoiceBody,
   sendBookingMessage,
 };
