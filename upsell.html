@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Orario di arrivo e partenza — Il Lupo Affitta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f4f1ea;
+  --paper: #fffdf9;
+  --ink: #1c1915;
+  --muted: #5e584f;
+  --line: #e4dccf;
+  --accent: #8c4a2f;
+  --ok: #1f6b45;
+  --warn: #8a3b2b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 50% -10%, #fff 0%, transparent 60%),
+    var(--bg);
+  color: var(--ink);
+  font-family: "DM Sans", sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+main {
+  width: min(440px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 28px 0 48px;
+}
+header p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+h1 {
+  margin: 18px 0 0;
+  font-family: "Cormorant Garamond", serif;
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 1.05;
+}
+.card {
+  margin-top: 22px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 22px 20px 20px;
+  box-shadow: 0 16px 40px rgba(60, 40, 20, 0.05);
+}
+.price {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  margin-top: 8px;
+}
+.price strong { font-size: 28px; }
+.meta { color: var(--muted); margin: 14px 0 0; }
+.meta b { color: var(--ink); font-weight: 600; }
+.note {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f7f1e8;
+  color: var(--muted);
+  font-size: 14px;
+}
+.status {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #f6f3ee;
+}
+.status.bad { background: #f8ece8; color: var(--warn); }
+.status.good { background: #e8f4ed; color: var(--ok); }
+button {
+  width: 100%;
+  margin-top: 18px;
+  border: 0;
+  border-radius: 999px;
+  padding: 15px 18px;
+  background: var(--ink);
+  color: white;
+  font: 600 16px/1 "DM Sans", sans-serif;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.55; cursor: default; }
+button:focus-visible, a:focus-visible { outline: 3px solid #c47a45; outline-offset: 3px; }
+.hidden { display: none; }
+footer { margin-top: 18px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p>Il Lupo Affitta</p>
+    <h1 id="title">Orario extra</h1>
+  </header>
+  <section class="card" id="card" aria-live="polite">
+    <p id="lead">Controllo la disponibilità…</p>
+    <div id="details" class="hidden">
+      <div class="price"><span id="when"></span><strong id="price"></strong></div>
+      <p class="meta" id="place"></p>
+      <p class="note" id="note"></p>
+    </div>
+    <div id="status" class="status hidden"></div>
+    <button id="pay" class="hidden" type="button">Paga €25</button>
+  </section>
+  <footer>Massimo 2 posti al giorno. L'offerta chiude alle 18:00 del giorno prima.</footer>
+</main>
+<script>
+const COPY = {
+  sold_out: 'Posti esauriti per questa data',
+  cutoff: 'Tempo scaduto',
+  invalid: 'Questo link non è valido.',
+  unavailable: 'Questa offerta non è disponibile per la prenotazione.',
+  loading: 'Controllo la disponibilità…',
+  working: 'Apro il pagamento…',
+  preview: 'Anteprima locale: il pagamento si apre solo da un link reale.'
+};
+
+const params = new URLSearchParams(location.search);
+const token = params.get('t') || params.get('token') || '';
+const checkout = (params.get('stripe_checkout') || '').toLowerCase();
+const sessionId = params.get('stripe_session_id') || params.get('session_id') || '';
+
+const title = document.getElementById('title');
+const lead = document.getElementById('lead');
+const details = document.getElementById('details');
+const when = document.getElementById('when');
+const price = document.getElementById('price');
+const place = document.getElementById('place');
+const note = document.getElementById('note');
+const status = document.getElementById('status');
+const pay = document.getElementById('pay');
+
+function localPreviewName() {
+  const host = location.hostname;
+  if (host !== 'localhost' && host !== '127.0.0.1') return '';
+  const queryName = new URLSearchParams(location.search).get('preview') || '';
+  const hashName = (location.hash || '').replace(/^#preview-/, '');
+  return queryName || hashName;
+}
+
+function localPreview() {
+  const name = localPreviewName();
+  if (!name) return null;
+  const late = name === 'late';
+  const sample = {
+    type: late ? 'late' : 'early',
+    label: late ? 'Late Check-out' : 'Early Check-in',
+    time: late ? '12:00' : '13:00',
+    standard_time: late ? '10:00' : '15:00',
+    price_label: '€25',
+    target_date_label: '15 luglio 2026',
+    property_name: 'Residenza Villa Margherita',
+    room_name: 'Bilocale 202',
+    guest_name: 'Mario'
+  };
+  if (name === 'offer' || name === 'late') return { state: 'available', offer: sample };
+  if (name === 'sold-out') return { state: 'sold_out', message: COPY.sold_out, offer: sample };
+  if (name === 'cutoff') return { state: 'cutoff', message: COPY.cutoff, offer: sample };
+  if (name === 'paid') {
+    return { state: 'paid', message: 'Pagamento ricevuto. Early Check-in delle 13:00 è confermato.', offer: sample };
+  }
+  return null;
+}
+
+function showStatus(kind, text) {
+  status.className = 'status' + (kind ? ' ' + kind : '');
+  status.textContent = text;
+  status.classList.remove('hidden');
+}
+
+function render(payload) {
+  const offer = payload.offer || {};
+  const state = payload.state || 'unavailable';
+  const early = offer.type !== 'late';
+  title.textContent = offer.label || (early ? 'Early Check-in' : 'Late Check-out');
+  if (offer.property_name) {
+    details.classList.remove('hidden');
+    when.textContent = offer.target_date_label || '';
+    price.textContent = offer.price_label || '€25';
+    place.innerHTML = '<b>' + escapeHtml(offer.property_name) + '</b><br>' + escapeHtml(offer.room_name || '');
+    const from = early ? 'dalle ' + (offer.time || '13:00') : 'fino alle ' + (offer.time || '12:00');
+    const standard = early ? (offer.standard_time || '15:00') : (offer.standard_time || '10:00');
+    note.textContent = (early ? 'Arrivo ' : 'Partenza ') + from + ' invece delle ' + standard + '. Due ore in più, ' + (offer.price_label || '€25') + '.';
+  }
+
+  pay.classList.add('hidden');
+  pay.disabled = true;
+  if (state === 'available') {
+    lead.textContent = 'Ciao' + (offer.guest_name ? ' ' + offer.guest_name : '') + ', il posto è ancora libero.';
+    status.classList.add('hidden');
+    pay.classList.remove('hidden');
+    pay.disabled = false;
+    pay.textContent = 'Paga ' + (offer.price_label || '€25');
+    return;
+  }
+
+  const message = payload.message || COPY[state] || COPY.unavailable;
+  lead.textContent = offer.label || 'Offerta';
+  showStatus(state === 'paid' ? 'good' : 'bad', message);
+}
+
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+}
+
+async function postJson(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok && !payload.state) {
+    throw new Error(payload.message || 'Richiesta non riuscita');
+  }
+  return payload;
+}
+
+async function load() {
+  const preview = localPreview();
+  if (preview) {
+    render(preview);
+    pay.addEventListener('click', () => showStatus('', COPY.preview));
+    return;
+  }
+  if (!token) {
+    render({ state: 'invalid', message: COPY.invalid });
+    return;
+  }
+  try {
+    if (sessionId) {
+      const verified = await postJson('/.netlify/functions/verify-upsell-checkout', {
+        token: token,
+        session_id: sessionId
+      });
+      render(verified);
+      if (verified.state === 'paid' || verified.state === 'paid_conflict') return;
+    }
+    if (checkout === 'cancelled') {
+      const released = await postJson('/.netlify/functions/verify-upsell-checkout', {
+        token: token,
+        action: 'release'
+      });
+      render(released);
+      return;
+    }
+    const response = await fetch('/.netlify/functions/get-upsell-offer?t=' + encodeURIComponent(token), {
+      headers: { Accept: 'application/json' }
+    });
+    const payload = await response.json();
+    render(payload);
+  } catch (error) {
+    render({ state: 'unavailable', message: 'Non riesco a controllare la disponibilità in questo momento.' });
+  }
+}
+
+pay.addEventListener('click', async () => {
+  if (!token || pay.disabled) return;
+  pay.disabled = true;
+  pay.textContent = COPY.working;
+  try {
+    const payload = await postJson('/.netlify/functions/create-upsell-checkout', { token: token });
+    if (payload.url) {
+      location.href = payload.url;
+      return;
+    }
+    render(payload);
+  } catch (error) {
+    showStatus('bad', 'Non riesco ad aprire il pagamento. Riprova tra poco.');
+    pay.disabled = false;
+    pay.textContent = 'Paga €25';
+  }
+});
+
+load();
+</script>
+</body>
+</html>
