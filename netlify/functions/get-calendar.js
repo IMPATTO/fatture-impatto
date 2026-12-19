@@ -1,10 +1,15 @@
-const { createClient } = require('@supabase/supabase-js');
 const {
   getBearerToken,
   getSupabaseUserFromToken,
   normalizeSupabaseUrl,
 } = require('./_lib/shared-auth');
 const { resolvePmsCalendarScope } = require('./_lib/pms-calendar-access');
+const {
+  apartmentMatchesBeds24Id,
+  normalizeBeds24Id,
+  resolveApartmentBeds24Ids,
+  resolveApartmentPropertyId: resolveSharedApartmentPropertyId,
+} = require('./_lib/beds24-apartment-ids');
 
 const BEDS24_URL = 'https://api.beds24.com/v2';
 const CACHE = new Map();
@@ -24,22 +29,83 @@ const CACHE_STALE_TTL = {
 };
 
 function normalizeExternalId(value) {
-  const normalized = String(value || '').trim();
-  return normalized || null;
+  return normalizeBeds24Id(value);
+}
+
+function getSupabaseCreateClient() {
+  return require('@supabase/supabase-js').createClient;
 }
 
 function resolveApartmentPropertyId(apartment) {
-  return normalizeExternalId(apartment?.beds24_property_id)
-    || normalizeExternalId(apartment?.beds24_room_id);
+  return resolveSharedApartmentPropertyId(apartment);
 }
 
 function matchesRequestedRoom(apartment, requestedId) {
-  const normalizedRequestedId = normalizeExternalId(requestedId);
-  if (!normalizedRequestedId) return true;
-  return [
-    normalizeExternalId(apartment?.beds24_property_id),
-    normalizeExternalId(apartment?.beds24_room_id),
-  ].includes(normalizedRequestedId);
+  return apartmentMatchesBeds24Id(apartment, requestedId);
+}
+
+// Scope prenotazioni per utenti con accesso limitato (pms_calendar_access).
+// Se l'alloggio ha una room Beds24 propria si confronta la room; altrimenti la property.
+function bookingBelongsToApartment(apartment, booking) {
+  const ids = resolveApartmentBeds24Ids(apartment);
+  const bookingPropertyId = normalizeExternalId(booking?.propertyId);
+  const bookingRoomId = normalizeExternalId(booking?.unitId);
+  const roomIds = [ids.calendarRoomId, ids.legacyRoomId]
+    .filter((value) => value && value !== ids.propertyId);
+  if (roomIds.length && bookingRoomId) {
+    return roomIds.includes(bookingRoomId);
+  }
+  if (!ids.propertyId || !bookingPropertyId) return false;
+  return bookingPropertyId === ids.propertyId;
+}
+
+const OWNER_VISIBLE_STATUSES = new Set(['confirmed', 'new', 'black']);
+
+// calendar_hide_guests: whitelist (NOT blacklist) of what the viewer may see about a booking: where, when, occupied/blocked.
+// Anything else (guest name, channel/OTA, nights count, price, contacts, notes...) is dropped. The booking id is the opaque
+// Beds24 number: not personal data, and the frontend needs it to match inventory days with bookings.
+function redactBookingForHideGuests(booking) {
+  const isBlock = String(booking?.status || '').trim().toLowerCase() === 'black';
+  return {
+    id: booking.id,
+    roomId: booking.roomId,
+    propertyId: booking.propertyId,
+    unitId: booking.unitId,
+    roomName: booking.roomName,
+    guestName: isBlock ? 'Bloccato' : 'Occupato',
+    checkIn: booking.checkIn,
+    checkOut: booking.checkOut,
+    nights: null,
+    channel: '',
+    status: isBlock ? 'black' : 'confirmed',
+    price: null,
+  };
+}
+
+function redactInventoryDayForHideGuests(day) {
+  return {
+    date: day.date,
+    propertyId: day.propertyId,
+    roomId: day.roomId,
+    apartmentId: day.apartmentId ?? null,
+    price: null,
+    priceSource: null,
+    minStay: null,
+    closed: day.closed,
+    available: day.available,
+    hasBooking: day.hasBooking,
+    booking: day.booking ? {
+      id: day.booking.id,
+      guestName: 'Occupato',
+      checkIn: day.booking.checkIn,
+      checkOut: day.booking.checkOut,
+    } : null,
+  };
+}
+
+function filterBookingsForScope(bookings, apartments, scope) {
+  if (scope?.canViewAll) return bookings;
+  return (bookings || []).filter((booking) => (apartments || []).some((apartment) => bookingBelongsToApartment(apartment, booking)));
 }
 
 function findMissingPropertyIds(propertyIds, propertyRooms) {
@@ -52,6 +118,147 @@ function findMissingPropertyIds(propertyIds, propertyRooms) {
   return (propertyIds || [])
     .map((value) => normalizeExternalId(value))
     .filter((value) => value && !resolvedPropertyIds.has(value));
+}
+
+function filterPropertyRoomsForSelection(propertyRooms, selectedRoomId) {
+  const normalizedSelectedRoomId = normalizeExternalId(selectedRoomId);
+  if (!normalizedSelectedRoomId || !Array.isArray(propertyRooms) || !propertyRooms.length) {
+    return Array.isArray(propertyRooms) ? propertyRooms : [];
+  }
+
+  const roomMatches = propertyRooms.filter((item) => normalizeExternalId(item?.roomId) === normalizedSelectedRoomId);
+  if (roomMatches.length) return roomMatches;
+
+  const propertyMatches = propertyRooms.filter((item) => normalizeExternalId(item?.propertyId) === normalizedSelectedRoomId);
+  if (propertyMatches.length) return propertyMatches;
+
+  return propertyRooms;
+}
+
+function getMapValueOrNull(map, key) {
+  if (!map || typeof map.has !== 'function') return null;
+  return map.has(key) ? map.get(key) : null;
+}
+
+function extractLeadingNumber(value) {
+  const match = String(value || '').trim().match(/^(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
+function compareUnitLabels(left, right) {
+  const leftNumber = extractLeadingNumber(left?.unit_label);
+  const rightNumber = extractLeadingNumber(right?.unit_label);
+  if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber) && leftNumber !== rightNumber) {
+    return leftNumber - rightNumber;
+  }
+  return String(left?.unit_label || '').localeCompare(String(right?.unit_label || ''), 'it');
+}
+
+function sanitizeCalendarUnitLabel(unit) {
+  const unitLabel = String(unit?.unit_label || '').trim().replace(/\s*·\s*Beds24$/i, '');
+  if (unitLabel) return unitLabel;
+  const roomTypeLabel = String(unit?.room_type_label || '').trim();
+  if (roomTypeLabel) return roomTypeLabel;
+  return String(unit?.beds24_room_id || '').trim();
+}
+
+function buildUnitCalendarTarget(container, unit) {
+  const roomId = normalizeExternalId(unit?.beds24_room_id);
+  if (!roomId) return null;
+
+  const containerLabel = String(container?.struttura_nome || container?.nome_appartamento || '').trim();
+  const unitLabel = sanitizeCalendarUnitLabel(unit);
+
+  return {
+    ...container,
+    nome_appartamento: [containerLabel, unitLabel].filter(Boolean).join(' · ') || container?.nome_appartamento || unitLabel,
+    beds24_room_id: roomId,
+    beds24_calendar_room_id: roomId,
+    __calendar_target_type: 'unit',
+    __unit_id: String(unit?.id || '').trim() || null,
+    __unit_label: unitLabel || null,
+    __property_display_name: container?.nome_appartamento || containerLabel || unitLabel || roomId,
+  };
+}
+
+function shouldExplodeApartmentIntoUnits(apartment, units = []) {
+  if (apartment?.attivo !== true) return false;
+
+  const propertyId = normalizeExternalId(apartment?.beds24_property_id);
+  const legacyRoomId = normalizeExternalId(apartment?.beds24_room_id);
+  if (!propertyId || !legacyRoomId || legacyRoomId !== propertyId) return false;
+
+  const mappedRoomIds = [...new Set(
+    (units || [])
+      .map((unit) => normalizeExternalId(unit?.beds24_room_id))
+      .filter(Boolean)
+  )];
+  if (!mappedRoomIds.length) return false;
+
+  const resolvedRoomId = resolveApartmentBeds24Ids(apartment).roomId;
+  return mappedRoomIds.length > 1 || mappedRoomIds.some((roomId) => roomId !== resolvedRoomId);
+}
+
+function buildCalendarApartmentTargets(apartments, units = []) {
+  const sourceRows = Array.isArray(apartments) ? apartments.filter((row) => resolveApartmentPropertyId(row)) : [];
+  const unitsByApartment = new Map();
+
+  (Array.isArray(units) ? units : []).forEach((unit) => {
+    const apartmentId = String(unit?.apartment_id || '').trim();
+    const roomId = normalizeExternalId(unit?.beds24_room_id);
+    if (!apartmentId || !roomId) return;
+    if (!unitsByApartment.has(apartmentId)) unitsByApartment.set(apartmentId, []);
+    unitsByApartment.get(apartmentId).push(unit);
+  });
+
+  for (const items of unitsByApartment.values()) {
+    items.sort(compareUnitLabels);
+  }
+
+  const explodedTargetsByApartmentId = new Map();
+  const explodedPropertyIds = new Set();
+
+  sourceRows.forEach((apartment) => {
+    const apartmentId = String(apartment?.id || '').trim();
+    const mappedUnits = unitsByApartment.get(apartmentId) || [];
+    if (!shouldExplodeApartmentIntoUnits(apartment, mappedUnits)) return;
+
+    const targets = mappedUnits
+      .map((unit) => buildUnitCalendarTarget(apartment, unit))
+      .filter(Boolean);
+
+    if (!targets.length) return;
+
+    explodedTargetsByApartmentId.set(apartmentId, targets);
+    explodedPropertyIds.add(normalizeExternalId(apartment?.beds24_property_id));
+  });
+
+  const result = [];
+  sourceRows.forEach((apartment) => {
+    const apartmentId = String(apartment?.id || '').trim();
+    const propertyId = normalizeExternalId(apartment?.beds24_property_id);
+    const explodedTargets = explodedTargetsByApartmentId.get(apartmentId);
+    if (explodedTargets?.length) {
+      result.push(...explodedTargets);
+      return;
+    }
+
+    if (apartment?.attivo !== true && explodedPropertyIds.has(propertyId)) {
+      return;
+    }
+
+    if (apartment?.attivo === true || normalizeExternalId(apartment?.beds24_calendar_room_id)) {
+      const ids = resolveApartmentBeds24Ids(apartment);
+      result.push({
+        ...apartment,
+        beds24_room_id: ids.roomId || null,
+        beds24_calendar_room_id: apartment?.beds24_calendar_room_id || null,
+        __property_display_name: apartment?.nome_appartamento || '',
+      });
+    }
+  });
+
+  return result;
 }
 
 exports.handler = async (event) => {
@@ -78,6 +285,8 @@ exports.handler = async (event) => {
   const to = query.dateTo || new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const roomId = String(query.roomId || '').trim();
   const freshInventory = ['1', 'true'].includes(String(query.fresh || '').trim().toLowerCase());
+  const sourceLive = String(query.source || '').trim().toLowerCase() === 'live' || freshInventory;
+  const inventoryOnly = !sourceLive && ['1', 'true'].includes(String(query.inventoryOnly || '').trim().toLowerCase());
   const diagnostics = createDiagnostics();
 
   const env = {
@@ -89,10 +298,11 @@ exports.handler = async (event) => {
     BEDS24_API_KEY: process.env.BEDS24_API_KEY,
   };
 
-  if (!env.BEDS24_API_KEY) return respond(500, { error: 'BEDS24_API_KEY mancante' });
+  if (!inventoryOnly && !env.BEDS24_API_KEY) return respond(500, { error: 'BEDS24_API_KEY mancante' });
   if (!env.SUPABASE_SERVICE_KEY) return respond(500, { error: 'SUPABASE_SERVICE_KEY mancante' });
 
   try {
+    const createClient = getSupabaseCreateClient();
     const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
@@ -102,13 +312,38 @@ exports.handler = async (event) => {
     }
 
     const warnings = [];
-    const allApartments = await loadApartments(env, diagnostics, scope);
+    const allApartments = await loadApartments(supabase, env, diagnostics, scope);
     const apartments = roomId
       ? allApartments.filter((apartment) => matchesRequestedRoom(apartment, roomId))
       : allApartments;
+
+    if (inventoryOnly) {
+      const hideGuests = !scope.isGlobalEditor && user?.app_metadata?.calendar_hide_guests === true;
+      const hidePrices = hideGuests || (!scope.isGlobalEditor && user?.app_metadata?.calendar_hide_prices === true);
+      const inventory = await loadInventoryDaysFromSupabase(supabase, apartments, from, to, hidePrices, hideGuests);
+      return respond(200, {
+        bookings: [],
+        apartments: apartments.map((apartment) => {
+          const ids = resolveApartmentBeds24Ids(apartment);
+          return {
+            id: apartment.id,
+            name: apartment.nome_appartamento,
+            beds24_property_id: ids.propertyId,
+            beds24_room_id: ids.roomId || null,
+            beds24_calendar_room_id: apartment.beds24_calendar_room_id || null,
+            beds24_resolved_room_id: ids.roomId,
+          };
+        }),
+        inventoryDays: inventory.inventoryDays,
+        warnings: inventory.warnings,
+        diagnostics,
+        source: 'supabase',
+      });
+    }
+
     let bookings = [];
     try {
-      bookings = await loadBookings(env, from, to, roomId, diagnostics);
+      bookings = await loadBookings(env, from, to, apartments, roomId, diagnostics);
     } catch (error) {
       console.error('[get-calendar] bookings fatal', {
         dateFrom: from,
@@ -116,14 +351,15 @@ exports.handler = async (event) => {
         roomId,
         message: error.message,
       });
-      warnings.push(`Beds24 prenotazioni non disponibili: ${error.message}`);
+      warnings.push(summarizeBookingsWarning(error));
     }
     const roomMap = {};
     apartments.forEach((apartment) => {
-      const propertyId = resolveApartmentPropertyId(apartment);
-      if (propertyId) {
-        roomMap[propertyId] = apartment.nome_appartamento;
+      const ids = resolveApartmentBeds24Ids(apartment);
+      if (ids.propertyId && !roomMap[ids.propertyId]) {
+        roomMap[ids.propertyId] = apartment.__property_display_name || apartment.struttura_nome || apartment.nome_appartamento;
       }
+      if (ids.roomId) roomMap[ids.roomId] = apartment.nome_appartamento;
     });
 
     const normalizedBookings = bookings.map((booking) => {
@@ -153,10 +389,25 @@ exports.handler = async (event) => {
       };
     });
 
+    // Utenti limitati: solo le prenotazioni dei propri alloggi; niente prezzi se app_metadata.calendar_hide_prices.
+    // 7/12/2026 (Marco): app_metadata.calendar_hide_guests (es. Leonardo, manutenzione) => solo "occupato/libero":
+    // niente nome ospite, canale, notti, prezzi, note o altri dati personali; implica anche hidePrices.
+    const hideGuests = !scope.isGlobalEditor && user?.app_metadata?.calendar_hide_guests === true;
+    const hidePrices = hideGuests || (!scope.isGlobalEditor && user?.app_metadata?.calendar_hide_prices === true);
+    const scopedBookings = filterBookingsForScope(normalizedBookings, apartments, scope);
+    // 5/12/2026 (Marco): owner/limited calendars show only confirmed bookings (+ manual blocks); staff keep seeing requests.
+    const ownerBookings = hidePrices
+      ? scopedBookings
+        .filter((booking) => OWNER_VISIBLE_STATUSES.has(String(booking.status || '').trim().toLowerCase()))
+        .map((booking) => ({ ...booking, price: null }))
+      : scopedBookings;
+    const visibleBookings = hideGuests ? ownerBookings.map(redactBookingForHideGuests) : ownerBookings;
+
     const inventory = await loadInventoryDays(
       env,
       apartments,
-      normalizedBookings,
+      visibleBookings.filter((booking) => !['request', '3', 'inquiry', 'cancelled', '0', 'cancelled_due_to_payment']
+        .includes(String(booking.status || '').trim().toLowerCase())),
       from,
       to,
       roomId,
@@ -164,15 +415,27 @@ exports.handler = async (event) => {
       { freshInventory },
     );
 
+    const inventoryDays = hidePrices
+      ? (inventory.inventoryDays || []).map((day) => {
+        const hidden = { ...day, price: null, priceSource: null };
+        return hideGuests ? redactInventoryDayForHideGuests(hidden) : hidden;
+      })
+      : inventory.inventoryDays;
+
     return respond(200, {
-      bookings: normalizedBookings,
-      apartments: apartments.map((apartment) => ({
-        id: apartment.id,
-        name: apartment.nome_appartamento,
-        beds24_property_id: resolveApartmentPropertyId(apartment),
-        beds24_room_id: apartment.beds24_room_id,
-      })),
-      inventoryDays: inventory.inventoryDays,
+      bookings: visibleBookings,
+      apartments: apartments.map((apartment) => {
+        const ids = resolveApartmentBeds24Ids(apartment);
+        return {
+          id: apartment.id,
+          name: apartment.nome_appartamento,
+          beds24_property_id: ids.propertyId,
+          beds24_room_id: ids.roomId || null,
+          beds24_calendar_room_id: apartment.beds24_calendar_room_id || null,
+          beds24_resolved_room_id: ids.roomId,
+        };
+      }),
+      inventoryDays,
       warnings: [...warnings, ...inventory.warnings],
       diagnostics,
     });
@@ -181,47 +444,71 @@ exports.handler = async (event) => {
   }
 };
 
-async function loadApartments(env, diagnostics, scope) {
+async function loadApartments(supabase, env, diagnostics, scope) {
   return withCache({
-    key: `apartments:${env.SUPABASE_URL}:${scope?.isGlobalEditor ? 'all' : (scope?.apartmentIds || []).sort().join(',')}`,
+    key: `apartments:${env.SUPABASE_URL}:${scope?.canViewAll ? 'all' : (scope?.apartmentIds || []).sort().join(',')}`,
     ttlMs: CACHE_TTL.apartments,
     staleTtlMs: CACHE_STALE_TTL.apartments,
     diagnostics,
     loader: async () => {
-      const url = new URL(`${env.SUPABASE_URL}/rest/v1/apartments`);
-      url.searchParams.set('select', 'id,nome_appartamento,beds24_property_id,beds24_room_id');
-      url.searchParams.set('order', 'nome_appartamento');
-      if (!scope?.isGlobalEditor) {
+      let apartmentsQuery = supabase
+        .from('apartments')
+        .select('id,nome_appartamento,struttura_nome,attivo,beds24_property_id,beds24_room_id,beds24_calendar_room_id')
+        .order('nome_appartamento');
+
+      if (!scope?.canViewAll) {
         const ids = (scope?.apartmentIds || []).filter(Boolean);
         if (!ids.length) return [];
-        url.searchParams.set('id', `in.(${ids.join(',')})`);
+        apartmentsQuery = apartmentsQuery.in('id', ids);
       }
 
-      const res = await fetch(String(url), {
-        headers: {
-          apikey: env.SUPABASE_SERVICE_KEY,
-          Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
-        },
-      });
+      const { data: apartmentRows, error: apartmentsError } = await apartmentsQuery;
+      if (apartmentsError) {
+        throw new Error(`Errore lettura apartments: ${apartmentsError.message}`);
+      }
 
-      if (!res.ok) throw new Error(`Errore lettura apartments: ${res.status}`);
-      const rows = await res.json();
-      return (Array.isArray(rows) ? rows : []).filter((row) => resolveApartmentPropertyId(row));
+      const rows = (apartmentRows || []).filter((row) => resolveApartmentPropertyId(row));
+      const apartmentIds = rows.map((row) => String(row?.id || '').trim()).filter(Boolean);
+      let unitRows = [];
+
+      if (apartmentIds.length) {
+        const { data, error } = await supabase
+          .from('apartment_units')
+          .select('id,apartment_id,unit_label,room_type_label,beds24_room_id,active')
+          .in('apartment_id', apartmentIds)
+          .eq('active', true)
+          .not('beds24_room_id', 'is', null)
+          .order('apartment_id')
+          .order('unit_label');
+
+        if (error) {
+          throw new Error(`Errore lettura apartment_units: ${error.message}`);
+        }
+        unitRows = data || [];
+      }
+
+      return buildCalendarApartmentTargets(rows, unitRows);
     },
   });
 }
 
-async function loadBookings(env, from, to, roomId, diagnostics) {
+async function loadBookings(env, from, to, apartments, requestedBeds24Id, diagnostics) {
+  if (requestedBeds24Id && (!Array.isArray(apartments) || !apartments.length)) {
+    return [];
+  }
+
   const params = new URLSearchParams({
     arrivalFrom: from,
     arrivalTo: to,
     includeInvoice: 'false',
   });
-  if (roomId) params.append('propertyId', roomId);
+  const propertyIds = [...new Set((apartments || []).map((apartment) => resolveApartmentPropertyId(apartment)).filter(Boolean))];
+  const propertyFilterId = requestedBeds24Id && propertyIds.length === 1 ? propertyIds[0] : null;
+  if (propertyFilterId) params.append('propertyId', propertyFilterId);
   const path = `/bookings?${params.toString()}`;
 
   return withCache({
-    key: `bookings:${from}:${to}:${roomId || 'all'}`,
+    key: `bookings:${from}:${to}:${requestedBeds24Id || 'all'}:${propertyFilterId || 'all'}`,
     ttlMs: CACHE_TTL.bookings,
     staleTtlMs: CACHE_STALE_TTL.bookings,
     diagnostics,
@@ -237,6 +524,73 @@ async function loadBookings(env, from, to, roomId, diagnostics) {
   });
 }
 
+async function loadInventoryDaysFromSupabase(supabase, apartments, from, to, hidePrices, hideGuests) {
+  const warnings = [];
+  const apartmentIds = (apartments || []).map((apartment) => String(apartment?.id || '').trim()).filter(Boolean);
+  if (!apartmentIds.length) {
+    return { inventoryDays: [], warnings };
+  }
+
+  const { data: unitRows, error: unitsError } = await supabase
+    .from('apartment_units')
+    .select('id,apartment_id,beds24_room_id,active')
+    .in('apartment_id', apartmentIds)
+    .eq('active', true);
+
+  if (unitsError) {
+    throw new Error(`Errore lettura apartment_units: ${unitsError.message}`);
+  }
+
+  const apartmentById = new Map((apartments || []).map((apartment) => [String(apartment.id), apartment]));
+  const units = (unitRows || []).filter((unit) => apartmentById.has(String(unit.apartment_id)));
+  const unitIds = units.map((unit) => unit.id).filter(Boolean);
+  if (!unitIds.length) {
+    return { inventoryDays: [], warnings };
+  }
+
+  const days = [];
+  const pageSize = 1000;
+  for (let fromIndex = 0; ; fromIndex += pageSize) {
+    const { data, error } = await supabase
+      .from('calendar_days')
+      .select('apartment_unit_id, date, price, min_stay, available, closed')
+      .in('apartment_unit_id', unitIds)
+      .gte('date', from)
+      .lte('date', to)
+      .order('date', { ascending: true })
+      .range(fromIndex, fromIndex + pageSize - 1);
+    if (error) {
+      throw new Error(`Errore lettura calendar_days: ${error.message}`);
+    }
+    days.push(...(data || []));
+    if (!Array.isArray(data) || data.length < pageSize) break;
+  }
+
+  const unitById = new Map(units.map((unit) => [String(unit.id), unit]));
+  const inventoryDays = days.map((day) => {
+    const unit = unitById.get(String(day.apartment_unit_id));
+    const apartment = unit ? apartmentById.get(String(unit.apartment_id)) : null;
+    const ids = resolveApartmentBeds24Ids(apartment || {});
+    const roomId = String(unit?.beds24_room_id || ids.roomId || '').trim();
+    const mapped = {
+      date: day.date,
+      propertyId: ids.propertyId,
+      roomId,
+      apartmentId: apartment?.id || null,
+      price: hidePrices ? null : (day.price ?? null),
+      priceSource: hidePrices || day.price == null ? null : 'calendar_days',
+      minStay: hideGuests ? null : (day.min_stay ?? null),
+      closed: day.closed === true,
+      available: day.available == null ? null : Boolean(day.available),
+      hasBooking: false,
+      booking: null,
+    };
+    return hideGuests ? redactInventoryDayForHideGuests(mapped) : mapped;
+  }).filter((day) => day.roomId && day.propertyId);
+
+  return { inventoryDays, warnings };
+}
+
 async function loadInventoryDays(env, apartments, bookings, from, to, selectedRoomId, diagnostics, { freshInventory = false } = {}) {
   const warnings = [];
   if (!apartments.length) {
@@ -247,6 +601,7 @@ async function loadInventoryDays(env, apartments, bookings, from, to, selectedRo
   let propertyRooms = [];
   try {
     propertyRooms = await loadPropertyRooms(env, propertyIds, diagnostics);
+    propertyRooms = filterPropertyRoomsForSelection(propertyRooms, selectedRoomId);
   } catch (error) {
     console.error('[get-calendar] property rooms fatal', {
       propertyIds,
@@ -275,22 +630,32 @@ async function loadInventoryDays(env, apartments, bookings, from, to, selectedRo
     return { inventoryDays: [], warnings };
   }
 
-  propertyRooms
-    .filter((item) => item.roomCount > 1)
-    .forEach((item) => warnings.push(`Property ${item.propertyId}: presenti ${item.roomCount} room type. Uso la prima room type disponibile per la vista calendario.`));
+  [...new Map(
+    propertyRooms
+      .filter((item) => item.roomCount > 1)
+      .map((item) => [item.propertyId, item.roomCount])
+  ).entries()]
+    .forEach(([propertyId, roomCount]) => warnings.push(`Property ${propertyId}: presenti ${roomCount} room type. Le unita senza beds24_room_id non ereditano una room type di fallback: controlla le unita Beds24 dedicate.`));
 
   const calendarMap = new Map();
   const availabilityMap = new Map();
   const offerPriceMap = new Map();
-  const roomByProperty = new Map(propertyRooms.map((item) => [item.propertyId, item]));
+  const roomIdsByProperty = new Map();
+  for (const item of propertyRooms) {
+    if (!roomIdsByProperty.has(item.propertyId)) roomIdsByProperty.set(item.propertyId, []);
+    roomIdsByProperty.get(item.propertyId).push(item.roomId);
+  }
   await loadCalendarOverrides(env, roomIds, from, to, diagnostics, warnings, calendarMap, propertyIds, { freshInventory });
   await loadAvailability(env, roomIds, from, to, diagnostics, warnings, availabilityMap, propertyIds, { freshInventory });
 
   if (selectedRoomId) {
     try {
-      const selectedRoomInfo = roomByProperty.get(String(selectedRoomId))
-        || propertyRooms.find((item) => String(item.roomId) === String(selectedRoomId));
-      const offerRoomIds = selectedRoomInfo?.roomId ? [selectedRoomInfo.roomId] : [];
+      const offerRoomIds = [...new Set(
+        propertyRooms
+          .filter((item) => String(item.propertyId) === String(selectedRoomId) || String(item.roomId) === String(selectedRoomId))
+          .map((item) => item.roomId)
+          .filter(Boolean)
+      )];
       const offerPrices = await loadOfferPrices(env, offerRoomIds, from, to, diagnostics, { freshInventory });
       offerPrices.forEach((value, key) => offerPriceMap.set(key, value));
       if (offerPriceMap.size) {
@@ -308,28 +673,39 @@ async function loadInventoryDays(env, apartments, bookings, from, to, selectedRo
   }
 
   const bookingsByPropertyAndDate = new Map();
+  const bookingsByRoomAndDate = new Map();
   bookings.forEach((booking) => {
-    if (!booking.checkIn || !booking.checkOut || !booking.propertyId) return;
+    if (!booking.checkIn || !booking.checkOut) return;
+    const propertyKey = normalizeExternalId(booking.propertyId);
+    const roomKey = normalizeExternalId(booking.roomId);
+    if (!propertyKey && !roomKey) return;
     const start = new Date(`${booking.checkIn}T00:00:00`);
     const end = new Date(`${booking.checkOut}T00:00:00`);
     for (let date = new Date(start); date < end; date.setDate(date.getDate() + 1)) {
       const dateStr = date.toISOString().slice(0, 10);
-      const key = `${booking.propertyId}:${dateStr}`;
-      if (!bookingsByPropertyAndDate.has(key)) bookingsByPropertyAndDate.set(key, booking);
+      if (propertyKey) {
+        const propertyDateKey = `${propertyKey}:${dateStr}`;
+        if (!bookingsByPropertyAndDate.has(propertyDateKey)) bookingsByPropertyAndDate.set(propertyDateKey, booking);
+      }
+      if (roomKey) {
+        const roomDateKey = `${roomKey}:${dateStr}`;
+        if (!bookingsByRoomAndDate.has(roomDateKey)) bookingsByRoomAndDate.set(roomDateKey, booking);
+      }
     }
   });
 
   const inventoryDays = [];
-  apartments.forEach((apartment) => {
-    const propertyId = resolveApartmentPropertyId(apartment);
-    if (!propertyId) return;
-    const roomInfo = roomByProperty.get(propertyId);
-    const roomKey = roomInfo?.roomId || normalizeExternalId(apartment.beds24_room_id) || null;
+  propertyRooms.forEach((roomInfo) => {
+    const propertyId = normalizeExternalId(roomInfo?.propertyId);
+    const roomKey = normalizeExternalId(roomInfo?.roomId);
+    if (!propertyId || !roomKey) return;
     for (const date of eachDate(from, to)) {
-      const calendarEntry = roomKey ? calendarMap.get(`${roomKey}:${date}`) : null;
-      const availability = roomKey ? availabilityMap.get(`${roomKey}:${date}`) : null;
-      const offerEntry = roomKey ? offerPriceMap.get(`${roomKey}:${date}`) : null;
-      const booking = bookingsByPropertyAndDate.get(`${propertyId}:${date}`) || null;
+      const calendarEntry = getMapValueOrNull(calendarMap, `${roomKey}:${date}`);
+      const availability = getMapValueOrNull(availabilityMap, `${roomKey}:${date}`);
+      const offerEntry = getMapValueOrNull(offerPriceMap, `${roomKey}:${date}`);
+      const booking = bookingsByRoomAndDate.get(`${roomKey}:${date}`)
+        || bookingsByPropertyAndDate.get(`${propertyId}:${date}`)
+        || null;
       const derivedClosed = calendarEntry?.closed != null
         ? Boolean(calendarEntry.closed)
         : (availability == null ? null : !availability);
@@ -338,11 +714,11 @@ async function loadInventoryDays(env, apartments, bookings, from, to, selectedRo
         date,
         propertyId,
         roomId: roomKey,
-        apartmentId: apartment.id,
+        apartmentId: null,
         price: normalizeNumber(offerEntry?.price ?? calendarEntry?.price),
         priceSource: offerEntry?.price != null ? 'offers' : (calendarEntry?.price != null ? 'calendar' : null),
         minStay: normalizeInteger(calendarEntry?.minStay),
-        closed: derivedClosed === null ? false : derivedClosed,
+        closed: derivedClosed,
         available: availability == null ? null : Boolean(availability),
         hasBooking: Boolean(booking),
         booking: booking ? {
@@ -434,17 +810,15 @@ async function loadPropertyRooms(env, propertyIds, diagnostics) {
 
       const payload = await res.json();
       const properties = payload?.data || payload || [];
-      return properties
-        .map((property) => {
-          const rooms = Array.isArray(property.roomTypes) ? property.roomTypes : [];
-          if (!rooms.length) return null;
-          return {
-            propertyId: String(property.id),
-            roomId: String(rooms[0].id),
-            roomCount: rooms.length,
-          };
-        })
-        .filter(Boolean);
+      return properties.flatMap((property) => {
+        const rooms = Array.isArray(property.roomTypes) ? property.roomTypes : [];
+        if (!rooms.length) return [];
+        return rooms.map((room) => ({
+          propertyId: String(property.id),
+          roomId: String(room.id),
+          roomCount: rooms.length,
+        }));
+      }).filter((item) => item.roomId);
     },
   });
 }
@@ -746,6 +1120,25 @@ function createBeds24Error(status, message) {
   return error;
 }
 
+function compactBeds24ErrorDetail(message) {
+  return String(message || '')
+    .trim()
+    .replace(/^Beds24 error \d+:\s*/i, '')
+    .replace(/^Autenticazione Beds24 fallita \(\d+\):\s*/i, 'Autenticazione Beds24 fallita: ')
+    .replace(/\{"success":false.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[,:;|\-]+$/, '')
+    .trim();
+}
+
+function summarizeBookingsWarning(error) {
+  if (isRateLimitError(error) || /credit limit exceeded/i.test(String(error?.message || ''))) {
+    return "Beds24 rate limit: prenotazioni mostrate dall'ultimo sync riuscito";
+  }
+  const detail = compactBeds24ErrorDetail(error?.message || '');
+  return detail ? `Beds24 prenotazioni non disponibili: ${detail}` : 'Beds24 prenotazioni non disponibili';
+}
+
 function isRateLimitError(error) {
   return Number(error?.status) === 429 || String(error?.message || '').includes('429');
 }
@@ -755,9 +1148,13 @@ function sleep(ms) {
 }
 
 module.exports.__test__ = {
+  buildCalendarApartmentTargets,
+  filterPropertyRoomsForSelection,
+  getMapValueOrNull,
   normalizeExternalId,
   resolveApartmentPropertyId,
   matchesRequestedRoom,
   findMissingPropertyIds,
   normalizeCalendarEntries,
+  loadInventoryDaysFromSupabase,
 };

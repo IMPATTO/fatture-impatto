@@ -1,3 +1,4 @@
+import { getBookingPhone, phoneDialTarget } from './contact.js?v=20261219a';
 import {
   jumpToNextMonthWithBookings,
   handleRetryClick,
@@ -8,9 +9,10 @@ import {
   selectAllCities,
   toggleCityFilter,
   toggleSetValue,
-} from './interactions.js?v=20261120a';
-import { CHANNEL_CONFIG, ELS, S, STATUS_LABELS } from './state.js?v=20261120a';
+} from './interactions.js?v=20261219a';
+import { CHANNEL_CONFIG, ELS, S, STATUS_LABELS } from './state.js?v=20261219a';
 import {
+  enrichBookingContacts,
   buildDayCellLabel,
   compareCity,
   countVisibleBookingsForApartment,
@@ -22,13 +24,18 @@ import {
   getAvailableChannels,
   getAvailableCities,
   getAvailableStatuses,
+  getPrimaryBookingNote,
   getDayAvailabilityState,
+  getBookingFinancials,
+  getRenderableUnitsForApartment,
   getVisibleApartmentRows,
   getVisibleBookings,
   groupVisibleBookingsForMobile,
   groupVisibleRowsByCity,
   isKekkoImportedBooking,
-} from './data.js?v=20261120a';
+  isLocalOnlyBooking,
+  isBlockingBooking,
+} from './data.js?v=20261219a';
 import {
   addDays,
   bookingSpanWithinMonth,
@@ -48,11 +55,35 @@ import {
   minutesAgoLabel,
   nightsBetween,
   titleCase,
-} from './utils.js?v=20261120a';
+} from './utils.js?v=20261219a';
 
 let dragMouseUpBound = false;
 let dragStartCell = null;
 let suppressEditableClickUntil = 0;
+
+function getFinancialsForBooking(booking) {
+  return booking?.financials || getBookingFinancials(booking);
+}
+
+function formatBookingMoney(amount, currency = 'EUR') {
+  return amount != null ? `${formatPrice(amount)} ${currency || 'EUR'}` : '—';
+}
+
+function buildBookingFinancialTooltipLines(booking) {
+  if (S.hidePrices) return [];
+  const financials = getFinancialsForBooking(booking);
+  if (!financials?.hasFinancialData) {
+    return ['Lordo: Prezzo non disponibile'];
+  }
+  return [
+    `Lordo: ${formatBookingMoney(financials.gross, booking.currency)}`,
+    `Trattenuta piattaforma: ${formatBookingMoney(financials.commission, booking.currency)}`,
+    ...(financials.verified?.tax ? [`Tassa soggiorno esclusa dal netto: ${formatBookingMoney(financials.verified.tax, booking.currency)}`] : []),
+    ...(financials.verified?.adjustment ? [`Differenza pagamento: ${formatBookingMoney(financials.verified.adjustment, booking.currency)}`] : []),
+    `Netto: ${formatBookingMoney(financials.net, booking.currency)}`,
+    ...(financials.verified ? [`Verifica ${financials.verified.date}: ${financials.verified.status}`] : []),
+  ];
+}
 
 function bookingChannelClass(booking) {
   const raw = String(
@@ -65,6 +96,7 @@ function bookingChannelClass(booking) {
   if (raw.includes('booking')) return 'channel-booking';
   if (raw.includes('airbnb')) return 'channel-airbnb';
   if (raw.includes('expedia') || raw.includes('vrbo')) return 'channel-other-ota';
+  if (raw === 'occupied') return 'channel-direct';
   if (raw.includes('manual') || raw.includes('direct') || raw.includes('pms')) return 'channel-direct';
   if (raw.includes('block') || raw.includes('owner') || raw.includes('internal')) return 'channel-block';
   if (raw.includes('api')) return 'channel-api';
@@ -91,13 +123,13 @@ function isApartmentAvailableForNights(apartment, nights) {
   if (!nights || nights <= 0) return true;
 
   const dates = getAvailabilityRangeDates(nights);
-  const units = S.unitsByApartment.get(String(apartment.id)) || [];
+  const units = getRenderableUnitsForApartment(apartment);
   if (!units.length) return false;
 
   return units.some((unit) => {
     const unitBookings = S.bookingsByUnit.get(String(unit.id)) || [];
     return dates.every((date) => !unitBookings.some((booking) => (
-      booking.status !== 'cancelled'
+      isBlockingBooking(booking)
       && booking.check_in <= date
       && booking.check_out > date
     )));
@@ -147,7 +179,7 @@ function groupFilteredVisibleRowsByCity() {
 function countFilteredVisibleApartmentsByCity(city) {
   return S.apartments.filter((apartment) => (
     apartment.city === city
-    && (S.unitsByApartment.get(String(apartment.id)) || []).length > 0
+    && getRenderableUnitsForApartment(apartment).length > 0
     && isApartmentAvailableForNights(apartment, S.filters?.availableNights || 0)
   )).length;
 }
@@ -159,6 +191,26 @@ export function renderStaticShell() {
   if (ELS.miniMonthLabel) {
     ELS.miniMonthLabel.textContent = ELS.monthPickerBtn.textContent;
   }
+
+  const ownerApartment = (!S.isPmsEditor && S.apartments.length === 1) ? S.apartments[0] : null;
+  const ownerScopedView = Boolean(ownerApartment);
+
+  if (ELS.pageKicker) {
+    ELS.pageKicker.textContent = ownerScopedView ? 'Calendario proprietario' : 'PMS centrale';
+  }
+  if (ELS.pageTitle) {
+    ELS.pageTitle.textContent = ownerScopedView ? ownerApartment.displayName : 'Calendario';
+  }
+  if (ELS.pageBody) {
+    ELS.pageBody.classList.toggle('owner-single-apartment', ownerScopedView);
+  }
+  document.title = ownerScopedView
+    ? `${ownerApartment.displayName} · Calendario proprietario`
+    : 'Backoffice Calendario · Impatto';
+}
+
+function isMobileViewport() {
+  return window.matchMedia('(max-width: 760px)').matches;
 }
 
 export function renderAll() {
@@ -168,9 +220,20 @@ export function renderAll() {
   renderOrphanBanner();
   renderMonthNotice();
   renderStates();
-  renderTimeline();
-  renderMobileList();
+  if (isMobileViewport()) {
+    if (ELS.timelineBody) ELS.timelineBody.innerHTML = '';
+    if (ELS.timelineHeader) ELS.timelineHeader.innerHTML = '';
+    renderMobileList();
+  } else {
+    if (ELS.mobileList) ELS.mobileList.innerHTML = '';
+    renderTimeline();
+  }
   renderOrphanModalBody();
+  if (ELS.toggleAllCitiesBtn) {
+    const cities = [...new Set((S.apartments || []).map((apartment) => apartment.city).filter(Boolean))];
+    const allCollapsed = cities.length > 0 && cities.every((city) => S.collapsedCities.has(String(city)));
+    ELS.toggleAllCitiesBtn.textContent = allCollapsed ? 'Espandi tutte le zone' : 'Comprimi tutte le zone';
+  }
   if (S.selectedBookingId && !S.bookingMap.has(String(S.selectedBookingId))) {
     closeDrawer();
   } else if (S.selectedBookingId) {
@@ -284,21 +347,30 @@ export function renderMonthNotice() {
 
   const visibleRows = getFilteredVisibleApartmentRows();
   const visibleBookings = getVisibleBookings();
+  const versionWarning = String(S.versionWarning || '').trim();
   const warningLines = [...new Set((S.inventoryWarnings || []).filter(Boolean))];
+  const shouldShowVersionWarning = Boolean(versionWarning);
   const shouldShowWarnings = !S.loading && !S.errorMessage && warningLines.length > 0;
   const shouldShow = !S.loading && !S.errorMessage && visibleRows.length > 0 && visibleBookings.length === 0;
 
-  ELS.monthNotice.classList.toggle('hidden', !(shouldShow || shouldShowWarnings));
-  ELS.monthNotice.classList.toggle('month-notice-warning', shouldShowWarnings);
-  if (!shouldShow && !shouldShowWarnings) {
+  ELS.monthNotice.classList.toggle('hidden', !(shouldShow || shouldShowWarnings || shouldShowVersionWarning));
+  ELS.monthNotice.classList.toggle('month-notice-warning', shouldShowWarnings || shouldShowVersionWarning);
+  if (!shouldShow && !shouldShowWarnings && !shouldShowVersionWarning) {
     ELS.monthNotice.innerHTML = '';
     return;
   }
 
+  const versionHtml = shouldShowVersionWarning ? `
+    <div class="month-notice-copy">
+      <strong>Aggiornamento calendario disponibile</strong>
+      <p>${esc(versionWarning).replace(/\n/g, '<br>')}</p>
+    </div>
+  ` : '';
+
   const warningHtml = shouldShowWarnings ? `
     <div class="month-notice-copy">
       <strong>Controllo dati Beds24 consigliato</strong>
-      <p>Il calendario sta mostrando dati di fallback o parziali. Le celle restano visibili, ma conviene ricontrollare questi avvisi.</p>
+      <p>Il calendario sta mostrando dati di fallback o parziali, oppure l'ultimo sync prenotazioni ha avuto problemi. Le celle restano visibili, ma conviene ricontrollare questi avvisi.</p>
       <ul class="month-notice-list">
         ${warningLines.slice(0, 4).map((warning) => `<li>${esc(warning)}</li>`).join('')}
       </ul>
@@ -312,16 +384,27 @@ export function renderMonthNotice() {
     </div>
   ` : '';
 
-  const actionHtml = shouldShow ? `
-    <button
-      type="button"
-      class="btn btn-primary btn-small"
-      data-month-jump="next-bookings"
-      ${S.findingNextBookingMonth ? 'disabled' : ''}
-    >${esc(S.findingNextBookingMonth ? 'Cerco il prossimo mese…' : 'Vai al prossimo mese con prenotazioni')}</button>
-  ` : '';
+  const actionButtons = [];
+  if (shouldShowVersionWarning) {
+    actionButtons.push(`
+      <button type="button" class="btn btn-primary btn-small" data-app-refresh="page">
+        Aggiorna pagina
+      </button>
+    `);
+  }
+  if (shouldShow) {
+    actionButtons.push(`
+      <button
+        type="button"
+        class="btn btn-primary btn-small"
+        data-month-jump="next-bookings"
+        ${S.findingNextBookingMonth ? 'disabled' : ''}
+      >${esc(S.findingNextBookingMonth ? 'Cerco il prossimo mese…' : 'Vai al prossimo mese con prenotazioni')}</button>
+    `);
+  }
+  const actionHtml = actionButtons.length ? `<div class="month-notice-actions">${actionButtons.join('')}</div>` : '';
 
-  ELS.monthNotice.innerHTML = `${warningHtml}${noBookingsHtml}${actionHtml}`;
+  ELS.monthNotice.innerHTML = `${versionHtml}${warningHtml}${noBookingsHtml}${actionHtml}`;
 }
 
 export function renderStates() {
@@ -445,7 +528,7 @@ export function buildTimelineRow(row, monthDays) {
         </div>
         <div class="timeline-days">
           ${row.kind === 'residence' ? buildHeatCells(row, monthDays) : buildDayCells(row, monthDays)}
-          <div class="row-bars">${row.kind === 'residence' ? '' : buildBookingBars(row.bookings, monthDays)}</div>
+          <div class="row-bars">${row.kind === 'residence' ? '' : buildBookingBars(row.renderableBookings || row.bookings, monthDays)}</div>
         </div>
       </div>
     </div>
@@ -474,18 +557,41 @@ export function buildDayCells(row, monthDays) {
     const today = isSameDate(date, new Date()) ? ' today' : '';
     const unavailable = state.closed ? ' unavail' : '';
     const booked = state.hasBooking ? ' has-booking' : '';
+    const unitRoomId = String(row.unit?.beds24_room_id || '').trim();
+    const localOnly = !unitRoomId;
+    const localOnlyOpen = !state.closed
+      && !state.hasBooking
+      && !state.hasInventory
+      && localOnly
+      && state.available !== false;
+    const localOpen = localOnlyOpen ? ' local-open' : '';
+    const priceTxt = !S.hidePrices && state.price != null
+      ? `€${Math.round(Number(state.price))}`
+      : '';
+    const stayTxt = state.minStay != null && Number(state.minStay) > 1
+      ? `${state.minStay}n`
+      : '-';
+    const showClosedPrice = state.closed && !state.hasBooking && Boolean(priceTxt);
+    const localOnlyCell = localOnly && !state.hasBooking && !priceTxt ? ' local-only-cell' : '';
+    const closedPriceClass = showClosedPrice ? ' show-closed-price' : '';
     const editable = (!state.supabaseHasBooking && S.isPmsEditor) ? ' editable' : '';
     const dragSelected = S.dragSelection.selectedCells.has(cellKey) ? ' drag-selected' : '';
     let content = '';
     if (state.closed) {
-      content = `<span class="cell-badge" aria-hidden="true">${state.hasBooking ? '•' : '×'}</span>`;
+      if (showClosedPrice) {
+        content = `
+          <div class="cell-info">
+            <span class="cell-price">${esc(priceTxt)}</span>
+            <span class="cell-stay">${esc(stayTxt)}</span>
+          </div>
+          <span class="cell-badge" aria-hidden="true">×</span>
+        `;
+      } else if (localOnly && !state.hasBooking) {
+        content = `<div class="cell-empty-state is-local-only">Solo int.</div>`;
+      } else {
+        content = `<span class="cell-badge" aria-hidden="true">${state.hasBooking ? '•' : '×'}</span>`;
+      }
     } else if (!state.hasBooking) {
-      const priceTxt = state.price != null
-        ? `€${Math.round(Number(state.price))}`
-        : '';
-      const stayTxt = state.minStay != null && Number(state.minStay) > 1
-        ? `${state.minStay}n`
-        : '-';
       if (priceTxt) {
         content = `
           <div class="cell-info">
@@ -493,11 +599,13 @@ export function buildDayCells(row, monthDays) {
             <span class="cell-stay">${esc(stayTxt)}</span>
           </div>
         `;
+      } else if (localOnly) {
+        content = `<div class="cell-empty-state is-local-only">Solo int.</div>`;
       }
     }
     return `
       <div
-        class="day-cell${weekend}${today}${unavailable}${booked}${editable}${dragSelected}"
+        class="day-cell${weekend}${today}${unavailable}${booked}${localOpen}${localOnlyCell}${closedPriceClass}${editable}${dragSelected}"
         data-date="${esc(isoDateLocal(date))}"
         data-apartment-id="${esc(row.apartment.id)}"
         data-unit-id="${esc(row.unit?.id || '')}"
@@ -525,7 +633,9 @@ export function buildBookingBars(bookings, monthDays) {
       ? (booking.displayGuestName || booking.guest_last_name || booking.guest_first_name || '')
       : '';
     const segment = isKekko && booking.displaySegment ? `<span class="bar-segment">⇄ ${esc(booking.displaySegment)}</span>` : '';
-    const label = guestLabel
+    const label = S.hideGuests
+      ? (booking.status === 'black' ? 'Bloccato' : 'Occupato')
+      : guestLabel
       ? `${guestLabel} · ${Math.max(booking.guestCount || 0, 0)}p`
       : (booking.channel_normalized === 'block_or_internal'
         ? `${booking.status === 'black' ? 'CHIUSURA' : 'BLOCCO'}`
@@ -539,11 +649,12 @@ export function buildBookingBars(bookings, monthDays) {
         class="booking-bar ${channelClass}${kekkoClass}${soft}${span.continuesBefore ? ' continues-before' : ''}${span.continuesAfter ? ' continues-after' : ''}"
         data-booking-id="${esc(booking.beds24_booking_id)}"
         data-tooltip="${esc(tooltip)}"
+        aria-label="${esc(tooltip)}"
         style="left:${left}px;width:${width}px;"
       >
         ${beforeMark}
         ${segment}
-        <span class="bar-label">${esc(label)}</span>
+        <span class="bar-content"><span class="bar-label">${esc(label)}</span>${getBookingPhone(booking) ? `<span class="bar-phone">Tel. ${esc(getBookingPhone(booking))}</span>` : ''}</span>
         ${afterMark}
       </button>
     `;
@@ -551,7 +662,12 @@ export function buildBookingBars(bookings, monthDays) {
 }
 
 export function buildBookingTooltip(booking) {
-  const price = booking.total_price != null ? `${formatPrice(booking.total_price)} ${booking.currency || 'EUR'}` : 'Prezzo non disponibile';
+  if (S.hideGuests) {
+    return [
+      booking.status === 'black' ? 'Bloccato' : 'Occupato',
+      `${formatDate(booking.check_in)} → ${formatDate(booking.check_out)} · ${nightsBetween(booking.check_in, booking.check_out)} notti`,
+    ].join('\n');
+  }
   const guestLabel = booking.displayGuestName || booking.guest_last_name || booking.guest_first_name || 'Prenotazione';
   const channelText = booking.isKekkoImported || isKekkoImportedBooking(booking)
     ? 'Kekko / interno'
@@ -560,9 +676,9 @@ export function buildBookingTooltip(booking) {
     `${guestLabel}${booking.displaySegment ? ` · ${booking.displaySegment}` : ''}`,
     `${formatDate(booking.check_in)} → ${formatDate(booking.check_out)} · ${nightsBetween(booking.check_in, booking.check_out)} notti`,
     `${channelText} · ${STATUS_LABELS[booking.status] || booking.status}`,
-    price,
-    guestPhoneTooltip(booking),
-  ].filter(Boolean).join('\n');
+    `Telefono: ${getBookingPhone(booking) || (isBookingComBooking(booking) ? 'Non inviato da Booking.com (vedi Extranet o app Pulse)' : 'Non disponibile')}${booking.guest_phone_source === 'checkin' ? ' (dal check-in)' : ''}`,
+    ...buildBookingFinancialTooltipLines(booking),
+  ].join('\n');
 }
 
 export function bindTimelineEvents() {
@@ -705,7 +821,8 @@ export function renderMobileList() {
           <h4>${esc(booking.displayGuestName || booking.guest_last_name || booking.guest_first_name || 'BLOCCO')}</h4>
           <p class="mobile-meta">${formatDate(booking.check_in)} → ${formatDate(booking.check_out)} · ${nightsBetween(booking.check_in, booking.check_out)} notti</p>
           <p class="mobile-meta">${esc(STATUS_LABELS[booking.status] || booking.status)} · ${esc(booking.unitPresentation?.title || booking.unit?.unit_label || '—')}</p>
-          ${guestPhoneMobileLine(booking)}
+          ${S.hidePrices ? '' : `<p class="mobile-meta">${esc(buildBookingFinancialTooltipLines(booking).join(' · '))}</p>`}
+          ${S.hideGuests ? '' : `<p class="mobile-meta booking-phone">Telefono: ${renderBookingPhone(booking)}</p>`}
           <button type="button" class="btn btn-ghost btn-small" data-mobile-booking="${esc(booking.beds24_booking_id)}">Apri dettagli</button>
         </div>
       `).join('')}
@@ -720,22 +837,59 @@ export function renderMobileList() {
 export function renderDrawer() {
   const booking = S.bookingMap.get(String(S.selectedBookingId));
   if (!booking) return;
+  const localOnlyBooking = isLocalOnlyBooking(booking);
+  const financials = getFinancialsForBooking(booking);
   const guestLabel = booking.displayGuestName || [booking.guest_first_name, booking.guest_last_name].filter(Boolean).join(' ') || booking.beds24_booking_id;
+  const isBuildOutdated = Boolean(String(S.versionWarning || '').trim());
+  const drawerWarningHtml = isBuildOutdated ? `
+    <div class="drawer-inline-warning">
+      ${esc(S.versionWarning).replace(/\n/g, '<br>')}
+    </div>
+  ` : '';
   const actionsHtml = S.isPmsEditor && booking?.beds24_booking_id
     ? `
+      ${drawerWarningHtml}
       <div class="drawer-booking-actions">
-        <button type="button" class="btn btn-primary" data-action="edit-booking" data-booking-id="${esc(booking.beds24_booking_id)}">
+        <button type="button" class="btn btn-primary" data-action="edit-booking" data-booking-id="${esc(booking.beds24_booking_id)}" ${isBuildOutdated ? 'disabled' : ''}>
           Modifica
         </button>
-        <button type="button" class="btn btn-secondary" data-action="move-booking" data-booking-id="${esc(booking.beds24_booking_id)}">
+        <button type="button" class="btn btn-secondary" data-action="move-booking" data-booking-id="${esc(booking.beds24_booking_id)}" ${isBuildOutdated ? 'disabled' : ''}>
           Sposta appartamento
         </button>
-        <button type="button" class="btn btn-danger" data-action="cancel-booking" data-booking-id="${esc(booking.beds24_booking_id)}">
+        <button type="button" class="btn btn-danger" data-action="cancel-booking" data-booking-id="${esc(booking.beds24_booking_id)}" ${isBuildOutdated ? 'disabled' : ''}>
           Cancella
         </button>
       </div>
     `
     : '';
+
+  if (S.hideGuests) {
+    // Occupied/free only: dates and apartment. No guest, contacts, channel, price, ids, tracking, notes.
+    ELS.drawerTitle.textContent = booking.status === 'black' ? 'Bloccato' : 'Occupato';
+    ELS.drawerBody.innerHTML = `
+      <div class="detail-grid">
+        <section class="detail-block">
+          <h3>Soggiorno</h3>
+          <dl class="detail-list">
+            ${detailRow('Stato', booking.status === 'black' ? 'Bloccato' : 'Occupato')}
+            ${detailRow('Dal', formatDate(booking.check_in))}
+            ${detailRow('Al', formatDate(booking.check_out))}
+            ${detailRow('Notti', String(nightsBetween(booking.check_in, booking.check_out)))}
+          </dl>
+        </section>
+        <section class="detail-block">
+          <h3>Alloggio</h3>
+          <dl class="detail-list">
+            ${detailRow('Appartamento', booking.apartment?.displayName || '—')}
+          </dl>
+        </section>
+      </div>
+    `;
+    ELS.bookingDrawer.classList.add('open');
+    ELS.bookingDrawer.setAttribute('aria-hidden', 'false');
+    ELS.drawerBackdrop.classList.remove('hidden');
+    return;
+  }
 
   ELS.drawerTitle.textContent = booking.displaySegment ? `${guestLabel} · ${booking.displaySegment}` : guestLabel;
   ELS.drawerBody.innerHTML = `
@@ -743,10 +897,10 @@ export function renderDrawer() {
       <section class="detail-block">
         <h3>Identita</h3>
         <dl class="detail-list">
-          ${detailRow('Booking ID', booking.beds24_booking_id)}
+          ${detailRow(localOnlyBooking ? 'ID interno' : 'ID prenotazione', booking.beds24_booking_id)}
           ${detailRow('Ospite', guestLabel || '—')}
-          ${renderEmailDetail(booking)}
-          ${renderPhoneDetail(booking)}
+          <div class="detail-row"><dt>Email</dt><dd class="booking-phone">${renderBookingEmail(booking)}</dd></div>
+          <div class="detail-row"><dt>Telefono</dt><dd class="booking-phone">${renderBookingPhone(booking)}</dd></div>
         </dl>
       </section>
       <section class="detail-block">
@@ -764,7 +918,14 @@ export function renderDrawer() {
           ${detailRow('Canale raw', booking.channel || '—')}
           ${detailRow('Canale normalizzato', booking.isKekkoImported ? 'Kekko / interno' : channelLabel(booking.channel_normalized, CHANNEL_CONFIG))}
           ${detailRow('Stato', STATUS_LABELS[booking.status] || booking.status)}
-          ${detailRow('Totale', booking.total_price != null ? `${formatPrice(booking.total_price)} ${booking.currency || 'EUR'}` : '—')}
+          ${S.hidePrices ? '' : `
+          ${detailRow('Lordo', formatBookingMoney(financials.gross, booking.currency))}
+          ${detailRow('Trattenuta piattaforma', formatBookingMoney(financials.commission, booking.currency))}
+          ${financials.verified?.tax ? detailRow('Tassa soggiorno esclusa dal netto', formatBookingMoney(financials.verified.tax, booking.currency)) : ''}
+          ${financials.verified?.adjustment ? detailRow('Differenza pagamento', formatBookingMoney(financials.verified.adjustment, booking.currency)) : ''}
+          ${detailRow('Netto', formatBookingMoney(financials.net, booking.currency))}
+          ${financials.verified ? detailRow(`Verifica ${financials.verified.date}`, financials.verified.status) : ''}
+          `}
         </dl>
       </section>
       <section class="detail-block">
@@ -782,7 +943,7 @@ export function renderDrawer() {
           ${detailRow('Creato sorgente', formatDateTime(booking.source_created_at))}
           ${detailRow('Aggiornato sorgente', formatDateTime(booking.source_updated_at))}
           ${detailRow('Sincronizzato', formatDateTime(booking.synced_at))}
-          ${detailRow('Note', booking.raw_payload?.last_manual_request?.notes || booking.raw_payload?.manual_request?.notes || booking.raw_payload?.notes || '—')}
+          ${detailRow('Note', getPrimaryBookingNote(booking) || '—')}
         </dl>
       </section>
     </div>
@@ -791,6 +952,7 @@ export function renderDrawer() {
 
   ELS.drawerBody.querySelectorAll('[data-action="edit-booking"]').forEach((button) => {
     button.addEventListener('click', () => {
+      if (isBuildOutdated) return;
       const bookingId = button.getAttribute('data-booking-id');
       const targetBooking = S.bookings.find((item) => String(item.beds24_booking_id) === String(bookingId));
       if (!targetBooking) {
@@ -803,6 +965,7 @@ export function renderDrawer() {
 
   ELS.drawerBody.querySelectorAll('[data-action="move-booking"]').forEach((button) => {
     button.addEventListener('click', () => {
+      if (isBuildOutdated) return;
       const bookingId = button.getAttribute('data-booking-id');
       const targetBooking = S.bookings.find((item) => String(item.beds24_booking_id) === String(bookingId));
       if (!targetBooking) {
@@ -815,6 +978,7 @@ export function renderDrawer() {
 
   ELS.drawerBody.querySelectorAll('[data-action="cancel-booking"]').forEach((button) => {
     button.addEventListener('click', async () => {
+      if (isBuildOutdated) return;
       const bookingId = button.getAttribute('data-booking-id');
       const targetBooking = S.bookings.find((item) => String(item.beds24_booking_id) === String(bookingId));
       if (!targetBooking) return;
@@ -836,14 +1000,22 @@ export function renderDrawer() {
           },
           body: JSON.stringify({
             operation: 'delete',
-            booking: { beds24_booking_id: bookingId },
+            booking: {
+              beds24_booking_id: bookingId,
+              apartment_unit_id: targetBooking.apartment_unit_id || undefined,
+              arrival: targetBooking.check_in?.slice(0, 10) || undefined,
+              departure: targetBooking.check_out?.slice(0, 10) || undefined,
+            },
           }),
         });
         const result = await response.json().catch(() => ({}));
         if (!response.ok || !result.success) {
           throw new Error(result.error || 'Cancellazione fallita');
         }
-        alert(result.warning ? `Booking cancellata\n\nAttenzione: ${result.warning}` : 'Booking cancellata');
+        const baseMessage = result.beds24_updated === false
+          ? 'Prenotazione interna cancellata'
+          : 'Prenotazione cancellata';
+        alert(result.warning ? `${baseMessage}\n\nAttenzione: ${result.warning}` : baseMessage);
         await window._calendarioBookingForm?.reloadAndCloseDrawer?.();
       } catch (error) {
         console.error('[BOOKING-CANCEL-FAIL]', error);
@@ -861,70 +1033,18 @@ export function detailRow(label, value) {
   return `<div class="detail-row"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
 }
 
-function detailRowHtml(label, html) {
-  return `<div class="detail-row"><dt>${esc(label)}</dt><dd>${html}</dd></div>`;
-}
-
-function isBookingComBooking(booking) {
-  const normalized = String(booking?.channel_normalized || '').toLowerCase();
-  const raw = String(booking?.channel || '').toLowerCase();
-  return normalized === 'booking' || normalized.includes('booking') || raw.includes('booking');
-}
-
-function phoneTelHref(phone) {
-  const compact = String(phone || '').replace(/[^\d+]/g, '');
-  return compact ? `tel:${compact}` : '';
-}
-
-function renderEmailDetail(booking) {
-  const email = String(booking?.guest_email || '').trim();
-  if (!email) return detailRow('Email', '—');
-  return detailRowHtml('Email', `<a class="detail-link" href="mailto:${esc(email)}">${esc(email)}</a>`);
-}
-
-function renderPhoneDetail(booking) {
-  const phone = String(booking?.guest_phone || '').trim();
-  if (phone) {
-    const href = phoneTelHref(phone);
-    const value = href
-      ? `<a class="detail-link" href="${esc(href)}">${esc(phone)}</a>`
-      : esc(phone);
-    return detailRowHtml('Telefono', value);
-  }
-  if (isBookingComBooking(booking)) {
-    return detailRowHtml(
-      'Telefono',
-      'Non disponibile<p class="detail-note">Booking.com dal 28 settembre 2026 non invia più il numero a Beds24. Il telefono resta nell\'Extranet (prenotazione, Mostra numero) e nell\'app Pulse. Per scrivere all\'ospite usa l\'email alias qui sopra, oppure <a class="detail-link" href="/backoffice-beds24-messaggi.html">Messaggi Beds24</a>: il messaggio arriva nella chat Booking.com.</p>',
-    );
-  }
-  return detailRow('Telefono', '—');
-}
-
-function guestPhoneTooltip(booking) {
-  const phone = String(booking?.guest_phone || '').trim();
-  if (phone) return `Tel ${phone}`;
-  if (isBookingComBooking(booking)) return 'Telefono non inviato da Booking.com: usa email o Extranet';
-  return '';
-}
-
-function guestPhoneMobileLine(booking) {
-  const phone = String(booking?.guest_phone || '').trim();
-  if (phone) {
-    const href = phoneTelHref(phone);
-    const value = href
-      ? `<a class="detail-link" href="${esc(href)}">${esc(phone)}</a>`
-      : esc(phone);
-    return `<p class="mobile-meta">Tel ${value}</p>`;
-  }
-  if (isBookingComBooking(booking)) {
-    return '<p class="mobile-meta">Telefono Booking.com non disponibile: usa email o Extranet</p>';
-  }
-  return '';
-}
-
 export function openDrawer(bookingId) {
   S.selectedBookingId = bookingId;
   renderDrawer();
+  const booking = S.bookingMap.get(String(bookingId));
+  if (!booking || S.hideGuests) return;
+  void enrichBookingContacts(booking).then((enriched) => {
+    if (String(S.selectedBookingId) === String(bookingId) && enriched) {
+      renderDrawer();
+    }
+  }).catch((error) => {
+    console.warn('calendar booking contacts unavailable', error);
+  });
 }
 
 export function closeDrawer() {
@@ -1086,4 +1206,33 @@ function ensureDragMouseUpBinding() {
     }
     syncDragSelectionToolbar();
   });
+}
+
+// Booking.com stopped sending guest phones to channel managers on 28 Sep 2026
+// (developers.booking.com, Reservations API changelog). Show where to find it.
+function isBookingComBooking(booking) {
+  if (booking?.isKekkoImported) return false;
+  const normalized = String(booking?.channel_normalized || '').trim().toLowerCase();
+  return normalized === 'booking' || normalized === 'booking.com';
+}
+
+export function renderBookingEmail(booking) {
+  const email = String(booking?.guest_email || '').trim();
+  if (!email) return '—';
+  if (!/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email)) return esc(email);
+  const note = /@guest\.booking\.com$/i.test(email)
+    ? '<small class="phone-source">Email anonima Booking.com: il messaggio arriva all’ospite</small>'
+    : '';
+  return `<a href="mailto:${esc(email)}">${esc(email)}</a>${note}`;
+}
+
+export function renderBookingPhone(booking) {
+  const phone = getBookingPhone(booking);
+  if (!phone && isBookingComBooking(booking)) {
+    return 'Non disponibile<small class="phone-source phone-help">Dal 28/09/2026 Booking.com non invia più il numero a Beds24. Lo trovi nell’Extranet Booking.com o nell’app Pulse (apri la prenotazione → Mostra numero). Puoi anche scrivere all’ospite dalla chat Booking.com o all’email qui sopra. Se l’ospite fa il check-in online, il numero comparirà qui.</small>';
+  }
+  if (!phone) return 'Non disponibile';
+  const target = phoneDialTarget(phone);
+  const contact = target ? `<a href="${esc(target)}">${esc(phone)}</a>` : esc(phone);
+  return contact + (booking.guest_phone_source === 'checkin' ? '<small class="phone-source">Fornito dall’ospite nel check-in</small>' : '');
 }

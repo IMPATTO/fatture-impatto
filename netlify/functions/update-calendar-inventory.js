@@ -1,6 +1,21 @@
 const { createClient } = require('@supabase/supabase-js');
+const {
+  normalizeBeds24Id,
+  resolveApartmentBeds24Ids,
+  resolveApartmentPropertyId,
+} = require('./_lib/beds24-apartment-ids');
+const {
+  sanitizeCalendarEntriesForMontefeltroPriceLabs,
+} = require('./_lib/pricelabs-minstay-protection');
 
 const BEDS24_URL = 'https://api.beds24.com/v2';
+const VILLA_MARGHERITA_RETIRED_LEGACY_ROOM_IDS = new Set([
+  '674172',
+  '674173',
+  '674174',
+  '674391',
+  '674392',
+]);
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -10,6 +25,61 @@ const CORS = {
 };
 
 let beds24TokenCache = null;
+
+async function resolveInventoryWriteTarget(supabase, apartmentId, requestedExternalId) {
+  const { data: apartment, error: apartmentError } = await supabase
+    .from('apartments')
+    .select('id,nome_appartamento,beds24_property_id,beds24_room_id,beds24_calendar_room_id')
+    .eq('id', apartmentId)
+    .limit(1)
+    .maybeSingle();
+
+  if (apartmentError) {
+    throw new Error(`Errore lettura appartamento: ${apartmentError.message}`);
+  }
+  if (!apartment?.id) {
+    return { notFound: true };
+  }
+
+  const apartmentIds = resolveApartmentBeds24Ids(apartment);
+  const normalizedRequestedId = normalizeBeds24Id(requestedExternalId);
+  const resolvedPropertyId = apartmentIds.propertyId;
+
+  if (!normalizedRequestedId || !resolvedPropertyId) {
+    return { apartment, resolvedPropertyId, targetRoomId: null, unit: null };
+  }
+
+  if (normalizedRequestedId === resolvedPropertyId) {
+    return { apartment, resolvedPropertyId, targetRoomId: null, unit: null };
+  }
+
+  if (apartmentIds.roomId && normalizedRequestedId === apartmentIds.roomId) {
+    return { apartment, resolvedPropertyId, targetRoomId: apartmentIds.roomId, unit: null };
+  }
+
+  const { data: unit, error: unitError } = await supabase
+    .from('apartment_units')
+    .select('id,unit_label,beds24_room_id,active')
+    .eq('apartment_id', apartmentId)
+    .eq('active', true)
+    .eq('beds24_room_id', normalizedRequestedId)
+    .limit(1)
+    .maybeSingle();
+
+  if (unitError) {
+    throw new Error(`Errore lettura apartment_units: ${unitError.message}`);
+  }
+  if (!unit?.id) {
+    return { apartment, resolvedPropertyId, targetRoomId: null, unit: null, invalidTarget: true };
+  }
+
+  return {
+    apartment,
+    resolvedPropertyId,
+    targetRoomId: normalizeBeds24Id(unit.beds24_room_id),
+    unit,
+  };
+}
 
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') {
@@ -91,30 +161,26 @@ exports.handler = async (event) => {
   }
 
   try {
-    const { data: apartment, error: apartmentError } = await supabase
-      .from('apartments')
-      .select('id,nome_appartamento,beds24_room_id')
-      .eq('id', apartmentId)
-      .limit(1)
-      .maybeSingle();
-
-    if (apartmentError) {
-      return respond(500, { error: `Errore lettura appartamento: ${apartmentError.message}` });
-    }
-    if (!apartment?.id) {
+    const writeTarget = await resolveInventoryWriteTarget(supabase, apartmentId, propertyId);
+    if (writeTarget.notFound) {
       return respond(404, { error: 'Appartamento non trovato' });
     }
-    if (String(apartment.beds24_room_id || '') !== propertyId) {
-      return respond(400, { error: 'propertyId non coerente con il mapping Beds24 dell’appartamento' });
+    if (writeTarget.invalidTarget || !writeTarget.resolvedPropertyId) {
+      return respond(400, { error: 'propertyId non coerente con il mapping Beds24 dell’appartamento o delle sue unità attive' });
     }
 
-    const propertyPath = `/properties?id=${encodeURIComponent(propertyId)}&includeAllRooms=true`;
+    const apartment = writeTarget.apartment;
+    const resolvedPropertyId = writeTarget.resolvedPropertyId;
+    const explicitRoomId = writeTarget.targetRoomId;
+
+    const propertyPath = `/properties?id=${encodeURIComponent(resolvedPropertyId)}&includeAllRooms=true`;
     const propertyRes = await beds24Fetch(propertyPath, env);
     if (!propertyRes.ok) {
       const detail = await safeReadErrorBody(propertyRes);
       console.warn('[update-calendar-inventory] property lookup error', {
         status: propertyRes.status,
-        propertyId,
+        propertyId: resolvedPropertyId,
+        requestedExternalId: propertyId,
         apartmentId,
         dateFrom,
         dateTo,
@@ -128,13 +194,24 @@ exports.handler = async (event) => {
       return respond(400, { error: 'Nessuna room type Beds24 disponibile per questa property' });
     }
 
-    const selectedRoom = property.roomTypes[0];
-    const warning = property.roomTypes.length > 1
-      ? `Property ${propertyId} ha ${property.roomTypes.length} room type. Aggiorno la prima room type disponibile (${selectedRoom.id}).`
+    const selectedRoom = explicitRoomId
+      ? property.roomTypes.find((room) => String(room?.id || '') === explicitRoomId)
+      : property.roomTypes[0];
+    if (!selectedRoom) {
+      return respond(400, { error: `Room Beds24 ${propertyId} non trovata nella property ${resolvedPropertyId}` });
+    }
+    if (isRetiredVillaMargheritaLegacyRoomId(selectedRoom.id) && closed !== true) {
+      return respond(409, {
+        error: 'Il room group legacy di Villa Margherita e ritirato e puo restare solo chiuso. Usa la stanza dedicata.',
+      });
+    }
+    const roomSelectionWarning = !explicitRoomId && property.roomTypes.length > 1
+      ? `Property ${resolvedPropertyId} ha ${property.roomTypes.length} room type. Aggiorno la prima room type disponibile (${selectedRoom.id}).`
       : null;
     console.info('[update-calendar-inventory] property lookup ok', {
       status: propertyRes.status,
-      propertyId,
+      propertyId: resolvedPropertyId,
+      requestedExternalId: propertyId,
       apartmentId,
       roomId: String(selectedRoom.id),
       roomTypeCount: property.roomTypes.length,
@@ -153,25 +230,35 @@ exports.handler = async (event) => {
     if (minStay !== null) calendarEntry.minStay = Math.round(minStay);
     if (closed !== null) calendarEntry.closed = closed;
 
+    const minStayProtection = sanitizeCalendarEntriesForMontefeltroPriceLabs(
+      String(selectedRoom.id),
+      [calendarEntry]
+    );
     const payload = [
       {
         roomId: String(selectedRoom.id),
-        calendar: [calendarEntry],
+        calendar: minStayProtection.effectiveEntries,
       },
     ];
+    const effectivePayload = payload[0].calendar.length ? payload : [];
+    const warning = joinWarnings(roomSelectionWarning, minStayProtection.warning);
+    const appliedMinStay = payload[0].calendar.some((entry) => entry.minStay !== undefined)
+      ? (minStay === null ? null : Math.round(minStay))
+      : null;
 
     if (dryRun) {
       let snapshotBefore = null;
       let rollbackPayload = null;
       let operationalSnapshot = null;
       let dryRunRecordId = null;
-      if (includeRollbackPreview) {
-        snapshotBefore = await readInventorySnapshot(env, String(selectedRoom.id), dateFrom, dateTo, 'before-preview', propertyId);
+      if (includeRollbackPreview && effectivePayload.length) {
+        snapshotBefore = await readInventorySnapshot(env, String(selectedRoom.id), dateFrom, dateTo, 'before-preview', resolvedPropertyId);
         rollbackPayload = buildRollbackPayload(String(selectedRoom.id), snapshotBefore);
-        operationalSnapshot = await readOperationalSnapshot(env, String(selectedRoom.id), propertyId, dateFrom, dateTo, payload);
+        operationalSnapshot = await readOperationalSnapshot(env, String(selectedRoom.id), resolvedPropertyId, dateFrom, dateTo, effectivePayload);
         console.info('[update-calendar-inventory] rollback preview prepared', {
           apartmentId,
-          propertyId,
+          propertyId: resolvedPropertyId,
+          requestedExternalId: propertyId,
           roomId: String(selectedRoom.id),
           dateFrom,
           dateTo,
@@ -183,12 +270,12 @@ exports.handler = async (event) => {
       if (persistDryRunRecord) {
         dryRunRecordId = await createInventoryChangeRecord(supabase, {
           apartment_id: apartmentId,
-          property_id: propertyId,
+          property_id: resolvedPropertyId,
           room_id: String(selectedRoom.id),
           date_from: dateFrom,
           date_to: dateTo,
           before_snapshot: operationalSnapshot,
-          write_payload: payload,
+          write_payload: effectivePayload,
           after_snapshot: null,
           rollback_payload: rollbackPayload,
           status: 'dry_run',
@@ -198,7 +285,8 @@ exports.handler = async (event) => {
       }
       console.info('[update-calendar-inventory] dry run', {
         apartmentId,
-        propertyId,
+        propertyId: resolvedPropertyId,
+        requestedExternalId: propertyId,
         roomId: String(selectedRoom.id),
         dateFrom,
         dateTo,
@@ -210,7 +298,8 @@ exports.handler = async (event) => {
         propertyId,
         roomId: String(selectedRoom.id),
         warning,
-        payload,
+        payload: effectivePayload,
+        ignored_min_stay_segments: minStayProtection.ignoredMinStaySegments,
         snapshotBefore,
         operationalSnapshot,
         rollbackPayload,
@@ -221,6 +310,7 @@ exports.handler = async (event) => {
           dateFrom,
           dateTo,
           liveWriteEnabled: false,
+          minStayIgnoredByPriceLabs: Boolean(minStayProtection.ignoredMinStaySegments.length),
           includeRollbackPreview,
           persistDryRunRecord,
           rollbackReady: Boolean(rollbackPayload),
@@ -228,13 +318,35 @@ exports.handler = async (event) => {
       });
     }
 
-    const snapshotBefore = await readInventorySnapshot(env, String(selectedRoom.id), dateFrom, dateTo, 'before', propertyId);
+    if (!effectivePayload.length && minStayProtection.ignoredMinStaySegments.length) {
+      return respond(200, {
+        success: true,
+        apartmentId,
+        propertyId,
+        roomId: String(selectedRoom.id),
+        modified: 0,
+        warning,
+        payload: [],
+        ignored_min_stay_segments: minStayProtection.ignoredMinStaySegments,
+        applied: {
+          dateFrom,
+          dateTo,
+          price: price === null ? null : Math.round(price),
+          minStay: null,
+          closed,
+        },
+        response: null,
+      });
+    }
+
+    const snapshotBefore = await readInventorySnapshot(env, String(selectedRoom.id), dateFrom, dateTo, 'before', resolvedPropertyId);
     const rollbackPayload = buildRollbackPayload(String(selectedRoom.id), snapshotBefore);
-    const operationalSnapshot = await readOperationalSnapshot(env, String(selectedRoom.id), propertyId, dateFrom, dateTo, payload);
+    const operationalSnapshot = await readOperationalSnapshot(env, String(selectedRoom.id), resolvedPropertyId, dateFrom, dateTo, effectivePayload);
 
     console.info('[update-calendar-inventory] live write prepared', {
       apartmentId,
-      propertyId,
+      propertyId: resolvedPropertyId,
+      requestedExternalId: propertyId,
       roomId: String(selectedRoom.id),
       dateFrom,
       dateTo,
@@ -245,12 +357,12 @@ exports.handler = async (event) => {
 
     const inventoryChangeId = await createInventoryChangeRecord(supabase, {
       apartment_id: apartmentId,
-      property_id: propertyId,
+      property_id: resolvedPropertyId,
       room_id: String(selectedRoom.id),
       date_from: dateFrom,
       date_to: dateTo,
       before_snapshot: operationalSnapshot,
-      write_payload: payload,
+      write_payload: effectivePayload,
       after_snapshot: null,
       rollback_payload: rollbackPayload,
       status: 'pending',
@@ -261,7 +373,7 @@ exports.handler = async (event) => {
     const updateRes = await beds24Fetch('/inventory/rooms/calendar', env, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(effectivePayload),
     });
 
     const updateText = await updateRes.text();
@@ -274,7 +386,8 @@ exports.handler = async (event) => {
     console.info('[update-calendar-inventory] beds24 response', {
       status: updateRes.status,
       apartmentId,
-      propertyId,
+      propertyId: resolvedPropertyId,
+      requestedExternalId: propertyId,
       roomId: String(selectedRoom.id),
       dateFrom,
       dateTo,
@@ -287,7 +400,8 @@ exports.handler = async (event) => {
       console.warn('[update-calendar-inventory] beds24 error', {
         status: updateRes.status,
         apartmentId,
-        propertyId,
+        propertyId: resolvedPropertyId,
+        requestedExternalId: propertyId,
         roomId: String(selectedRoom.id),
         dateFrom,
         dateTo,
@@ -302,8 +416,8 @@ exports.handler = async (event) => {
       });
     }
 
-    const snapshotAfter = await readInventorySnapshot(env, String(selectedRoom.id), dateFrom, dateTo, 'after', propertyId);
-    const operationalSnapshotAfter = await readOperationalSnapshot(env, String(selectedRoom.id), propertyId, dateFrom, dateTo, payload);
+    const snapshotAfter = await readInventorySnapshot(env, String(selectedRoom.id), dateFrom, dateTo, 'after', resolvedPropertyId);
+    const operationalSnapshotAfter = await readOperationalSnapshot(env, String(selectedRoom.id), resolvedPropertyId, dateFrom, dateTo, effectivePayload);
 
     await updateInventoryChangeRecord(supabase, inventoryChangeId, {
       status: 'applied',
@@ -319,12 +433,13 @@ exports.handler = async (event) => {
       timestamp: new Date().toISOString(),
       payload: {
         apartmentId,
-        propertyId,
+        propertyId: resolvedPropertyId,
+        requestedExternalId: propertyId,
         roomId: String(selectedRoom.id),
         dateFrom,
         dateTo,
         price: price === null ? undefined : Math.round(price),
-        minStay: minStay === null ? undefined : Math.round(minStay),
+        minStay: appliedMinStay === null ? undefined : appliedMinStay,
         closed: closed === null ? undefined : closed,
         snapshotBefore,
         snapshotAfter,
@@ -338,11 +453,13 @@ exports.handler = async (event) => {
       roomId: String(selectedRoom.id),
       modified: updateData?.modified ?? null,
       warning,
+      payload: effectivePayload,
+      ignored_min_stay_segments: minStayProtection.ignoredMinStaySegments,
       applied: {
         dateFrom,
         dateTo,
         price: price === null ? null : Math.round(price),
-        minStay: minStay === null ? null : Math.round(minStay),
+        minStay: appliedMinStay,
         closed,
       },
       snapshotBefore,
@@ -357,6 +474,13 @@ exports.handler = async (event) => {
 
 function isIsoDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function joinWarnings(...warnings) {
+  return warnings
+    .map((value) => String(value || '').trim())
+    .filter(Boolean)
+    .join(' ');
 }
 
 function dayDiffInclusive(from, to) {
@@ -812,6 +936,10 @@ function firstDefined(...values) {
 function normalizeNumber(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function isRetiredVillaMargheritaLegacyRoomId(roomId) {
+  return VILLA_MARGHERITA_RETIRED_LEGACY_ROOM_IDS.has(String(roomId || '').trim());
 }
 
 function normalizeInteger(value) {

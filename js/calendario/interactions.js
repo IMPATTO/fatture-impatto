@@ -1,19 +1,32 @@
 import {
   compareCity,
+  getBookingFinancials,
   countVisibleBookingsForApartment,
   getAvailableCities,
   getKekkoUnitPresentation,
+  getUnitSelectionLabel,
+  getPrimaryBookingNote,
+  isLocalOnlyBooking,
   getVisibleBookings,
   initializeFilterDefaults,
   loadMonthData,
   loadStaticData,
-} from './data.js?v=20261120a';
-import { ELS, PMS_EDITOR_EMAILS, S, SIDEBAR_STORAGE_KEY } from './state.js?v=20261120a';
+  mergeLocalCalendarDayChange,
+  isBlockingBooking,
+  invalidateMonthCache,
+} from './data.js?v=20261219a';
+import { ELS, PMS_EDITOR_EMAILS, PMS_VIEWER_EMAILS, S, SIDEBAR_STORAGE_KEY } from './state.js?v=20261219a';
 import {
   nightsBetween,
   startOfMonth,
   toMonthInputValue,
-} from './utils.js?v=20261120a';
+} from './utils.js?v=20261219a';
+import {
+  applyLocale,
+  getLocaleTag,
+  initLocale,
+  resolveUserLocale,
+} from './i18n.js?v=20261219a';
 
 const RENDER = {
   renderAll: null,
@@ -26,11 +39,115 @@ const RENDER = {
 };
 
 const REQUEST_TIMEOUT_MS = 35000;
+const CALENDAR_USERNAME_EMAIL_DOMAIN = 'calendar-login.impatto.example';
+const BUILD_VERSION_CHECK_MIN_INTERVAL_MS = 45000;
+const OUTDATED_BUILD_MESSAGE = 'Questa pagina del calendario e rimasta indietro. Aggiorna la pagina prima di salvare modifiche.';
 
 function setBookingFieldSyncState(field, disabled, title = '') {
   if (!field) return;
   field.disabled = Boolean(disabled);
   field.title = disabled ? title : '';
+}
+
+function extractBuildVersionToken(value = '') {
+  const text = String(value || '');
+  const match = text.match(/\/(?:js\/calendario\.js|css\/calendario\.css)\?v=([^"'&\s>]+)/i);
+  return match?.[1] ? String(match[1]).trim() : '';
+}
+
+function readCurrentBuildVersion() {
+  const scriptSrc = [...document.querySelectorAll('script[src]')]
+    .map((element) => element.getAttribute('src') || '')
+    .find((value) => value.includes('/js/calendario.js'));
+  if (scriptSrc) {
+    const scriptVersion = extractBuildVersionToken(scriptSrc);
+    if (scriptVersion) return scriptVersion;
+  }
+
+  const stylesheetHref = document.querySelector('link[href*="/css/calendario.css"]')?.getAttribute('href') || '';
+  return extractBuildVersionToken(stylesheetHref);
+}
+
+function formatOutdatedBuildMessage() {
+  const current = String(S.buildVersion || '').trim();
+  const latest = String(S.latestAvailableBuildVersion || '').trim();
+  if (current && latest && current !== latest) {
+    return `${OUTDATED_BUILD_MESSAGE}\nVersione aperta: ${current}. Versione live: ${latest}.`;
+  }
+  return OUTDATED_BUILD_MESSAGE;
+}
+
+function hasOutdatedBuildWarning() {
+  return Boolean(String(S.versionWarning || '').trim());
+}
+
+async function checkForUpdatedBuild({ force = false } = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (!S.buildVersion) return;
+  if (S.buildVersionCheckInFlight) return;
+
+  const now = Date.now();
+  if (!force && S.buildVersionLastCheckedAt && (now - S.buildVersionLastCheckedAt) < BUILD_VERSION_CHECK_MIN_INTERVAL_MS) {
+    return;
+  }
+
+  S.buildVersionLastCheckedAt = now;
+  S.buildVersionCheckInFlight = true;
+
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('__build_check', String(now));
+    const response = await fetch(url.toString(), {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-store',
+      },
+    });
+    if (!response.ok) return;
+
+    const html = await response.text();
+    const latestVersion = extractBuildVersionToken(html);
+    if (!latestVersion) return;
+
+    S.latestAvailableBuildVersion = latestVersion;
+    const nextWarning = latestVersion !== S.buildVersion ? formatOutdatedBuildMessage() : '';
+    if (nextWarning !== S.versionWarning) {
+      S.versionWarning = nextWarning;
+      RENDER.renderAll?.();
+    }
+  } catch (error) {
+    console.warn('[BUILD-CHECK-FAIL]', error);
+  } finally {
+    S.buildVersionCheckInFlight = false;
+  }
+}
+
+function initializeBuildVersionWatcher() {
+  S.buildVersion = readCurrentBuildVersion();
+  S.latestAvailableBuildVersion = S.buildVersion;
+  S.versionWarning = '';
+  S.buildVersionLastCheckedAt = 0;
+  S.buildVersionCheckInFlight = false;
+
+  if (!S.buildVersion) return;
+
+  const triggerBuildCheck = () => {
+    void checkForUpdatedBuild();
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') triggerBuildCheck();
+  });
+  window.addEventListener('focus', triggerBuildCheck, { passive: true });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      void checkForUpdatedBuild({ force: true });
+    } else {
+      triggerBuildCheck();
+    }
+  }, { passive: true });
+
+  void checkForUpdatedBuild({ force: true });
 }
 
 async function fetchJsonWithTimeout(
@@ -65,16 +182,71 @@ async function fetchJsonWithTimeout(
 }
 
 function collectCalendarWarnings(payload = {}) {
-  return [payload.warning, payload.rm_mirror_warning]
+  return [payload.warning, payload.local_cache_warning, payload.rm_mirror_warning]
     .map((value) => String(value || '').trim())
     .filter(Boolean)
     .join('\n');
 }
 
+function mergeUiWarnings(...values) {
+  return values
+    .map((value) => String(value || '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+function buildBookingCacheLagWarning(detail = '') {
+  const cleanDetail = String(detail || '').trim();
+  const prefix = 'Beds24 ha salvato la modifica, ma il calendario non si e ancora riallineato.';
+  return cleanDetail ? `${prefix}\n${cleanDetail}` : `${prefix}\nProva "Aggiorna da Beds24" tra pochi secondi.`;
+}
+
+function extractBeds24ErrorSummary(value) {
+  const queue = Array.isArray(value) ? [...value] : [value];
+  const chunks = [];
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current) continue;
+
+    if (typeof current === 'string' || typeof current === 'number') {
+      chunks.push(String(current));
+      continue;
+    }
+
+    if (Array.isArray(current)) {
+      queue.unshift(...current);
+      continue;
+    }
+
+    if (typeof current === 'object') {
+      queue.push(current.error, current.message, current.detail, current.code, current.type);
+    }
+  }
+
+  const message = chunks.join(' | ').trim();
+  if (!message) return '';
+  if (/credit limit exceeded/i.test(message) || /\b429\b/.test(message)) {
+    return 'Beds24 ha raggiunto il limite crediti API (429). Riprova tra qualche minuto.';
+  }
+  return '';
+}
+
+function buildApiErrorMessage(response, payload) {
+  const friendlyMessage = extractBeds24ErrorSummary([payload?.error, payload?.detail]);
+  if (friendlyMessage) return friendlyMessage;
+
+  const errMsg = payload?.error || `Errore ${response.status}`;
+  const details = Array.isArray(payload?.details) ? `: ${payload.details.join(', ')}` : '';
+  return errMsg + details;
+}
+
 export async function init() {
   cacheElements();
-  await import('./render.js?v=20261120a');
+  initLocale();
+  await import('./render.js?v=20261219a');
   bindShellEvents();
+  initializeBuildVersionWatcher();
   restoreSidebarState();
   handleScrollHeaderToggle();
   await initializeSession();
@@ -87,6 +259,7 @@ export function registerRenderBindings(bindings) {
 export function cacheElements() {
   [
     'loginOverlay', 'loginForm', 'loginEmail', 'loginPassword', 'loginError', 'loginSubmit',
+    'navbarBrand', 'pageKicker', 'pageTitle',
     'app', 'navUser', 'logoutBtn', 'navbarToggle', 'navbarMenu', 'rangeInfo',
     'prevMonthBtn', 'nextMonthBtn', 'monthPickerBtn', 'monthPickerInput',
     'refreshBtn', 'syncPricesBtn', 'exportBtn', 'lastSyncLabel', 'lastSyncBadge', 'sidebarToggle', 'pageBody', 'pageHeader', 'sidebar', 'cityFilters', 'channelFilters',
@@ -117,6 +290,7 @@ export function cacheElements() {
     'bookingFormFirstName', 'bookingFormLastName', 'bookingFormEmail', 'bookingFormPhone',
     'bookingFormPrice', 'bookingFormNotes', 'bookingFormStatus', 'bookingFormStatusRow',
     'bookingFormConflict', 'bookingFormConflictList', 'bookingFormError',
+    'calendarSearchInput', 'toggleAllCitiesBtn',
   ].forEach((id) => {
     ELS[id] = document.getElementById(id);
   });
@@ -141,6 +315,14 @@ export function bindShellEvents() {
     S.filters.availableNights = Number(ELS.availabilityFilter.value) || 0;
     RENDER.renderAll?.();
   });
+  ELS.calendarSearchInput?.addEventListener('input', () => {
+    S.filters.searchQuery = String(ELS.calendarSearchInput.value || '').trim();
+    RENDER.renderAll?.();
+  });
+  ELS.toggleAllCitiesBtn?.addEventListener('click', toggleAllCitiesCollapsed);
+  window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
+    RENDER.renderAll?.();
+  });
   ELS.orphanBanner?.addEventListener('click', () => RENDER.openOrphanModal?.());
   ELS.orphanBanner?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -149,6 +331,11 @@ export function bindShellEvents() {
     }
   });
   ELS.monthNotice?.addEventListener('click', (event) => {
+    const refreshButton = event.target.closest('[data-app-refresh="page"]');
+    if (refreshButton) {
+      window.location.reload();
+      return;
+    }
     const jumpButton = event.target.closest('[data-month-jump="next-bookings"]');
     if (!jumpButton) return;
     void jumpToNextMonthWithBookings();
@@ -258,6 +445,8 @@ export function applySession(session) {
   }
   if (!session) {
     S.isPmsEditor = false;
+    S.hidePrices = false;
+    S.hideGuests = false;
     S.calendarAccessMode = 'viewer';
     S.calendarAccessHasRows = false;
     S.lastNightlySync = null;
@@ -271,6 +460,8 @@ export function applySession(session) {
     return;
   }
 
+  // Lingua per utente: app_metadata.calendar_locale (es. 'pt-BR' per i proprietari in Brasile); default italiano.
+  applyLocale(resolveUserLocale(session.user) || 'it-IT');
   ELS.loginOverlay.classList.add('hidden');
   ELS.loginOverlay.setAttribute('aria-hidden', 'true');
   ELS.app.classList.remove('hidden');
@@ -310,6 +501,8 @@ function resetCalendarDataset() {
 async function initializeCalendarAccess(email) {
   const access = await resolveCalendarAccess(email);
   S.isPmsEditor = access.canEdit;
+  S.hideGuests = access.hideGuests === true;
+  S.hidePrices = access.hidePrices === true || S.hideGuests;
   S.calendarAccessMode = access.mode;
   S.calendarAccessHasRows = access.hasRows;
   S.calendarAccessibleApartmentIds = new Set(access.apartmentIds || []);
@@ -320,13 +513,56 @@ async function initializeCalendarAccess(email) {
   void ensureDataLoaded();
 }
 
+function isMissingRelationError(error) {
+  const code = String(error?.code || '');
+  const message = String(error?.message || error?.details || '').toLowerCase();
+  return code === '42P01'
+    || code === 'PGRST205'
+    || message.includes('pms_calendar_global_roles')
+    || message.includes('does not exist')
+    || message.includes('schema cache');
+}
+
+async function resolveGlobalRoleFromDb(normalizedEmail) {
+  const fallback = {
+    tableAvailable: false,
+    isGlobalEditor: PMS_EDITOR_EMAILS.has(normalizedEmail),
+    isGlobalViewer: PMS_VIEWER_EMAILS.has(normalizedEmail),
+  };
+  if (!normalizedEmail || !window.sb) return fallback;
+  try {
+    const { data, error } = await window.sb
+      .from('pms_calendar_global_roles')
+      .select('role')
+      .eq('login_email', normalizedEmail)
+      .maybeSingle();
+    if (error) {
+      if (isMissingRelationError(error)) return fallback;
+      throw error;
+    }
+    return {
+      tableAvailable: true,
+      isGlobalEditor: data?.role === 'global_editor',
+      isGlobalViewer: data?.role === 'global_viewer',
+    };
+  } catch (error) {
+    console.warn('[CALENDAR-GLOBAL-ROLES-LOAD-FAIL]', error);
+    return fallback;
+  }
+}
+
 async function resolveCalendarAccess(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
+  const globalRole = await resolveGlobalRoleFromDb(normalizedEmail);
+  const isGlobalEditor = globalRole.isGlobalEditor;
+  const isGlobalViewer = globalRole.isGlobalViewer;
   const fallback = {
-    mode: PMS_EDITOR_EMAILS.has(normalizedEmail) ? 'global-editor' : 'viewer',
-    canEdit: PMS_EDITOR_EMAILS.has(normalizedEmail),
+    mode: isGlobalEditor ? 'global-editor' : isGlobalViewer ? 'global-viewer' : 'viewer',
+    canEdit: isGlobalEditor,
     hasRows: false,
     apartmentIds: [],
+    hidePrices: false,
+    hideGuests: false,
   };
 
   if (!normalizedEmail || !window.sb) {
@@ -343,11 +579,27 @@ async function resolveCalendarAccess(email) {
 
     const rows = data || [];
     const hasEditableRow = rows.some((row) => row?.can_edit === true);
+    // Prezzi nascosti per accessi limitati con app_metadata.calendar_hide_prices (impostabile solo da admin).
+    let hidePrices = false;
+    let hideGuests = false;
+    if (!isGlobalEditor) {
+      const { data: sessionData } = await window.sb.auth.getSession();
+      hideGuests = sessionData?.session?.user?.app_metadata?.calendar_hide_guests === true;
+      hidePrices = hideGuests || sessionData?.session?.user?.app_metadata?.calendar_hide_prices === true;
+    }
     return {
-      mode: fallback.canEdit ? 'global-editor' : hasEditableRow ? 'scoped-editor' : 'viewer',
+      mode: fallback.canEdit
+        ? 'global-editor'
+        : isGlobalViewer
+          ? 'global-viewer'
+          : hasEditableRow
+            ? 'scoped-editor'
+            : 'viewer',
       canEdit: fallback.canEdit || hasEditableRow,
       hasRows: rows.length > 0,
       apartmentIds: rows.map((row) => String(row.apartment_id || '')).filter(Boolean),
+      hidePrices,
+      hideGuests,
     };
   } catch (error) {
     console.warn('[CALENDAR-ACCESS-LOAD-FAIL]', error);
@@ -355,8 +607,47 @@ async function resolveCalendarAccess(email) {
   }
 }
 
+function toggleAllCitiesCollapsed() {
+  const cities = getAvailableCities();
+  const allCollapsed = cities.length > 0 && cities.every((city) => S.collapsedCities.has(String(city)));
+  if (allCollapsed) {
+    S.collapsedCities.clear();
+  } else {
+    cities.forEach((city) => S.collapsedCities.add(String(city)));
+  }
+  RENDER.renderAll?.();
+}
+
+function applyExternalOwnerChrome(isExternalOwner) {
+  if (typeof document === 'undefined' || !document.body) return;
+  const workspaceNodes = ['lupoTop', 'lupoSide', 'lupoIntro']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  document.body.classList.toggle('calendar-external-owner', isExternalOwner);
+  workspaceNodes.forEach((node) => {
+    node.hidden = isExternalOwner;
+    node.style.display = isExternalOwner ? 'none' : '';
+  });
+  if (workspaceNodes.length) {
+    document.body.classList.toggle('lupo-workspace', !isExternalOwner);
+  }
+}
+
 function applyCalendarCapabilityUi() {
   const canManage = S.isPmsEditor === true;
+  const isCalendarOnlyViewer = S.calendarAccessMode !== 'global-editor';
+  // Proprietari esterni (accesso con prezzi nascosti): niente barra interna "Il Lupo" (menu staff, Guida per Marcela).
+  const isExternalOwner = S.session
+    ? (S.hidePrices === true && !canManage)
+    : getLocaleTag() === 'pt-BR';
+  applyExternalOwnerChrome(isExternalOwner);
+
+  document.querySelectorAll('[data-nav-scope="internal"]').forEach((node) => {
+    node.style.display = isCalendarOnlyViewer ? 'none' : '';
+  });
+  if (ELS.navbarBrand) {
+    ELS.navbarBrand.setAttribute('href', isCalendarOnlyViewer ? '/backoffice-calendario.html' : '/backoffice.html');
+  }
   if (ELS.bulkEditBtn) {
     ELS.bulkEditBtn.style.display = canManage ? '' : 'none';
   }
@@ -369,6 +660,9 @@ function applyCalendarCapabilityUi() {
   if (ELS.miniRefreshBtn) {
     ELS.miniRefreshBtn.style.display = canManage ? '' : 'none';
   }
+  if (ELS.exportBtn) {
+    ELS.exportBtn.style.display = canManage ? '' : 'none';
+  }
   if (!canManage && ELS.lastSyncBadge) {
     ELS.lastSyncBadge.classList.add('hidden');
   }
@@ -379,8 +673,12 @@ export async function handleLogin(event) {
   setLoginError('');
   ELS.loginSubmit.disabled = true;
   try {
+    const email = normalizeCalendarLoginEmail(ELS.loginEmail.value);
+    if (!email) {
+      throw new Error('Inserisci username o email');
+    }
     const { error } = await window.sb.auth.signInWithPassword({
-      email: ELS.loginEmail.value.trim(),
+      email,
       password: ELS.loginPassword.value,
     });
     if (error) throw error;
@@ -393,6 +691,16 @@ export async function handleLogin(event) {
 
 export function setLoginError(message) {
   ELS.loginError.textContent = message || '';
+}
+
+function normalizeCalendarLoginEmail(value) {
+  const normalized = String(value || '').trim().toLowerCase();
+  if (!normalized) return '';
+  if (normalized.includes('@')) return normalized;
+  if (!/^[a-z0-9._-]+$/i.test(normalized)) {
+    throw new Error('Lo username puo contenere solo lettere, numeri, punto, trattino e underscore.');
+  }
+  return `${normalized}@${CALENDAR_USERNAME_EMAIL_DOMAIN}`;
 }
 
 export function toggleMenu() {
@@ -442,6 +750,7 @@ export async function ensureDataLoaded({ monthOnly = false, freshInventory = fal
         await loadStaticData();
       }
     }
+    if (freshInventory) invalidateMonthCache();
     await loadMonthData({ freshInventory });
     initializeFilterDefaults();
   } catch (error) {
@@ -459,23 +768,43 @@ export async function refreshFromBeds24() {
   if (S.syncing) return;
   S.syncing = true;
   RENDER.renderSyncMeta?.();
+  let syncError = null;
   try {
     const token = S.session?.access_token;
     if (!token) throw new Error('Sessione non valida');
 
-    const bookingsUrl = '/.netlify/functions/beds24-sync-bookings?dryRun=0';
-    const bookingsResponse = await fetch(bookingsUrl, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    const bookingsPayload = await bookingsResponse.json().catch(() => ({}));
-    if (!bookingsResponse.ok) {
-      throw new Error(bookingsPayload.error || bookingsPayload.detail || 'Aggiornamento Beds24 non riuscito');
+    try {
+      const bookingsUrl = '/.netlify/functions/beds24-sync-bookings?dryRun=0&incremental=1';
+      const bookingsResponse = await fetch(bookingsUrl, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const bookingsPayload = await bookingsResponse.json().catch(() => ({}));
+      if (!bookingsResponse.ok) {
+        throw new Error(buildApiErrorMessage(bookingsResponse, bookingsPayload));
+      }
+    } catch (error) {
+      syncError = error;
+      console.error('calendario refresh sync error', error);
     }
 
-    await ensureDataLoaded({ monthOnly: true, freshInventory: true });
+    try {
+      await ensureDataLoaded({ monthOnly: true, freshInventory: true });
+    } catch (reloadError) {
+      const messages = [
+        syncError ? `Sync Beds24: ${syncError.message || 'errore sconosciuto'}` : '',
+        reloadError?.message || 'Aggiornamento non riuscito',
+      ].filter(Boolean);
+      throw new Error(messages.join('\n'));
+    }
+
+    if (syncError) {
+      alert(
+        `Calendario locale ricaricato, ma la sync completa con Beds24 non e stata completata.\n\n${syncError.message || 'Errore di sincronizzazione'}`,
+      );
+    }
   } catch (error) {
     console.error('calendario refresh error', error);
     alert(error.message || 'Aggiornamento non riuscito');
@@ -483,6 +812,42 @@ export async function refreshFromBeds24() {
     S.syncing = false;
     RENDER.renderSyncMeta?.();
     void loadLastSyncStatus();
+  }
+}
+
+async function syncBookingCacheForApartment(apartmentId) {
+  const normalizedApartmentId = String(apartmentId || '').trim();
+  if (!normalizedApartmentId) {
+    return buildBookingCacheLagWarning();
+  }
+
+  const token = S.session?.access_token;
+  if (!token) {
+    return buildBookingCacheLagWarning('Sessione non valida per avviare la sincronizzazione di riallineamento.');
+  }
+
+  try {
+    const syncUrl = `/.netlify/functions/beds24-sync-bookings?dryRun=0&incremental=1&apartmentId=${encodeURIComponent(normalizedApartmentId)}`;
+    const { response, payload } = await fetchJsonWithTimeout(
+      syncUrl,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+      {
+        timeoutMessage: 'La sincronizzazione del calendario ha impiegato troppo tempo. Riprova con "Aggiorna da Beds24".',
+      },
+    );
+
+    if (!response.ok) {
+      throw new Error(buildApiErrorMessage(response, payload));
+    }
+
+    return collectCalendarWarnings(payload);
+  } catch (error) {
+    return buildBookingCacheLagWarning(error.message || 'Prova "Aggiorna da Beds24" tra pochi secondi.');
   }
 }
 
@@ -591,7 +956,7 @@ function renderSyncBadge() {
 
   const { status, finished_at, ageHours, consecutiveFailures } = S.lastNightlySync;
   const dateStr = finished_at
-    ? new Date(finished_at).toLocaleString('it-IT', {
+    ? new Date(finished_at).toLocaleString(getLocaleTag(), {
       day: '2-digit',
       month: '2-digit',
       hour: '2-digit',
@@ -621,25 +986,35 @@ function renderSyncBadge() {
 }
 
 export function exportVisibleCsv() {
-  const rows = getVisibleBookings().map((booking) => ({
-    beds24_booking_id: booking.beds24_booking_id,
-    apartment: booking.apartment?.displayName || '',
-    unit: booking.unit?.unit_label || '',
-    citta: booking.apartment?.city || '',
-    check_in: booking.check_in,
-    check_out: booking.check_out,
-    num_notti: nightsBetween(booking.check_in, booking.check_out),
-    num_adults: booking.num_adults || 0,
-    num_children: booking.num_children || 0,
-    status: booking.status,
-    channel: booking.channel_normalized || booking.channel || '',
-    total_price: booking.total_price ?? '',
-    currency: booking.currency || '',
-    guest_last_name: booking.guest_last_name || '',
-    source_updated_at: booking.source_updated_at || '',
-  }));
+  const rows = getVisibleBookings().map((booking) => {
+    const financials = booking.financials || getBookingFinancials(booking);
+    return {
+      beds24_booking_id: booking.beds24_booking_id,
+      apartment: booking.apartment?.displayName || '',
+      unit: booking.unit?.unit_label || '',
+      citta: booking.apartment?.city || '',
+      check_in: booking.check_in,
+      check_out: booking.check_out,
+      num_notti: nightsBetween(booking.check_in, booking.check_out),
+      num_adults: booking.num_adults || 0,
+      num_children: booking.num_children || 0,
+      status: booking.status,
+      channel: booking.channel_normalized || booking.channel || '',
+      total_price: booking.total_price ?? '',
+      gross_price: financials.gross ?? '',
+      platform_commission: financials.commission ?? '',
+      net_price: financials.net ?? '',
+      financial_view: financials.financialView || '',
+      currency: booking.currency || '',
+      guest_first_name: booking.guest_first_name || '',
+      guest_last_name: booking.guest_last_name || '',
+      guest_phone: booking.guest_phone || '',
+      notes: getPrimaryBookingNote(booking),
+      source_updated_at: booking.source_updated_at || '',
+    };
+  });
 
-  const headers = ['beds24_booking_id', 'apartment', 'unit', 'citta', 'check_in', 'check_out', 'num_notti', 'num_adults', 'num_children', 'status', 'channel', 'total_price', 'currency', 'guest_last_name', 'source_updated_at'];
+  const headers = ['beds24_booking_id', 'apartment', 'unit', 'citta', 'check_in', 'check_out', 'num_notti', 'num_adults', 'num_children', 'status', 'channel', 'total_price', 'gross_price', 'platform_commission', 'net_price', 'financial_view', 'currency', 'guest_first_name', 'guest_last_name', 'guest_phone', 'notes', 'source_updated_at'];
   const csvLines = [
     headers.join(','),
     ...rows.map((row) => headers.map((key) => csvCell(row[key])).join(',')),
@@ -770,7 +1145,7 @@ export function openEditModal({
   }
   if (ELS.editCellSubmit) {
     ELS.editCellSubmit.disabled = false;
-    ELS.editCellSubmit.textContent = 'Salva su Beds24';
+    ELS.editCellSubmit.textContent = 'Salva modifica';
   }
 
   ELS.editCellModal?.classList.remove('hidden');
@@ -819,9 +1194,9 @@ export function openBookingFormCreate({ apartmentUnitId, arrival, departure } = 
   setBookingFieldSyncState(ELS.bookingFormPrice, false);
   if (ELS.bookingFormStatusRow) ELS.bookingFormStatusRow.classList.remove('hidden');
   if (ELS.bookingFormStatus) ELS.bookingFormStatus.value = 'confirmed';
-  if (ELS.bookingFormTitle) ELS.bookingFormTitle.textContent = 'Nuova booking';
+  if (ELS.bookingFormTitle) ELS.bookingFormTitle.textContent = 'Nuova prenotazione';
   if (ELS.bookingFormSubmit) {
-    ELS.bookingFormSubmit.textContent = 'Crea booking';
+    ELS.bookingFormSubmit.textContent = 'Crea prenotazione';
     ELS.bookingFormSubmit.disabled = false;
   }
 
@@ -835,10 +1210,11 @@ export function openBookingFormUpdate(booking, options = {}) {
   if (!S.isPmsEditor || !booking) return;
   const allowApartmentChange = Boolean(options.allowApartmentChange);
   const isKekkoImported = Boolean(booking.isKekkoImported);
+  const isLocalOnly = isLocalOnlyBooking(booking);
   const submitLabel = allowApartmentChange ? 'Sposta prenotazione' : 'Salva modifiche';
   const title = allowApartmentChange
-    ? `Sposta booking #${booking.beds24_booking_id}`
-    : `Modifica booking #${booking.beds24_booking_id}`;
+    ? (isLocalOnly ? 'Sposta prenotazione interna' : `Sposta prenotazione #${booking.beds24_booking_id}`)
+    : (isLocalOnly ? 'Modifica prenotazione interna' : `Modifica prenotazione #${booking.beds24_booking_id}`);
   const readOnlySyncHint = 'Questo campo non si sincronizza per le prenotazioni importate da Kekko.';
 
   S.bookingForm = {
@@ -867,10 +1243,7 @@ export function openBookingFormUpdate(booking, options = {}) {
   if (ELS.bookingFormPhone) ELS.bookingFormPhone.value = booking.guest_phone || '';
   if (ELS.bookingFormPrice) ELS.bookingFormPrice.value = booking.total_price != null ? String(booking.total_price) : '';
   if (ELS.bookingFormNotes) {
-    ELS.bookingFormNotes.value = booking.raw_payload?.last_manual_request?.notes
-      || booking.raw_payload?.manual_request?.notes
-      || booking.raw_payload?.notes
-      || '';
+    ELS.bookingFormNotes.value = getPrimaryBookingNote(booking);
   }
   setBookingFieldSyncState(ELS.bookingFormEmail, isKekkoImported, readOnlySyncHint);
   setBookingFieldSyncState(ELS.bookingFormPhone, isKekkoImported, readOnlySyncHint);
@@ -900,10 +1273,7 @@ export function closeBookingForm() {
 function populateApartmentDropdown() {
   if (!ELS.bookingFormApartment) return;
 
-  const getVisibleUnitLabel = (unit, apartment) => (
-    getKekkoUnitPresentation(unit, null, apartment)?.title
-    || String(unit?.room_type_label || unit?.unit_label || '').trim()
-  );
+  const getVisibleUnitLabel = getUnitSelectionLabel;
 
   const byCity = new Map();
   for (const apartment of S.apartments) {
@@ -926,7 +1296,8 @@ function populateApartmentDropdown() {
     });
     for (const item of items) {
       const unitLabel = getVisibleUnitLabel(item.unit, item.apartment);
-      const label = `${item.apartment.displayName || '—'}${unitLabel ? ` — ${unitLabel}` : ''}`;
+      const localOnlySuffix = String(item.unit?.beds24_room_id || '').trim() ? '' : ' · solo interno';
+      const label = `${item.apartment.displayName || '—'}${unitLabel ? ` — ${unitLabel}` : ''}${localOnlySuffix}`;
       html += `<option value="${escapeHtml(item.unit.id)}">${escapeHtml(label)}</option>`;
     }
     html += '</optgroup>';
@@ -957,10 +1328,28 @@ function showBookingConflict(conflicts) {
   ELS.bookingFormConflict.classList.remove('hidden');
 }
 
+function applyCalendarDayChangeLocally(change) {
+  const key = `${change.apartment_unit_id}:${change.date_from}`;
+  const existing = S.calendarDayByUnitDate.get(key) || {};
+  const updated = mergeLocalCalendarDayChange(existing, change);
+  S.calendarDayByUnitDate.set(key, updated);
+  return updated;
+}
+
+function reapplyCalendarDayChangesLocally(changes = []) {
+  changes.forEach((change) => {
+    applyCalendarDayChangeLocally(change);
+  });
+}
+
 export async function handleEditCellSubmit(event) {
   event.preventDefault();
   if (!S.isPmsEditor || !S.editing.apartment_unit_id || !S.editing.date) return;
   if (S.editing.submitting) return;
+  if (hasOutdatedBuildWarning()) {
+    showEditError(formatOutdatedBuildMessage());
+    return;
+  }
 
   const priceRaw = ELS.editCellPrice?.value?.trim();
   const minStayRaw = ELS.editCellMinStay?.value?.trim();
@@ -1015,42 +1404,31 @@ export async function handleEditCellSubmit(event) {
     );
 
     if (!response.ok) {
-      const errMsg = payload.error || `Errore ${response.status}`;
-      const details = Array.isArray(payload.details) ? `: ${payload.details.join(', ')}` : '';
-      throw new Error(errMsg + details);
+      throw new Error(buildApiErrorMessage(response, payload));
     }
     if (!payload.success) {
       throw new Error('Salvataggio non riuscito');
     }
 
-    const cacheKey = `${change.apartment_unit_id}:${change.date_from}`;
-    const existing = S.calendarDayByUnitDate.get(cacheKey) || {};
-    const updated = {
-      ...existing,
-      apartment_unit_id: change.apartment_unit_id,
-      date: change.date_from,
-    };
-    if (change.price !== undefined) updated.price = change.price;
-    if (change.min_stay !== undefined) updated.min_stay = change.min_stay;
-    if (change.closed !== undefined) {
-      updated.closed = change.closed;
-      updated.available = change.closed === false;
-    }
-    S.calendarDayByUnitDate.set(cacheKey, updated);
+    const effectiveChanges = Array.isArray(payload.effective_changes) ? payload.effective_changes : [change];
+    reapplyCalendarDayChangesLocally(effectiveChanges);
 
-    await reloadCurrentMonth();
+    await reloadCurrentMonth({ freshInventory: true });
+    reapplyCalendarDayChangesLocally(effectiveChanges);
     closeEditModal();
     RENDER.renderAll?.();
     const warningText = collectCalendarWarnings(payload);
-    if (warningText) {
-      alert(`Data aggiornata.\n\nAttenzione: ${warningText}`);
-    }
+    const baseMessage = payload.beds24_updated === false
+      ? 'Data aggiornata nel calendario interno.'
+      : 'Data aggiornata.';
+    if (warningText) alert(`${baseMessage}\n\nAttenzione: ${warningText}`);
+    else alert(baseMessage);
   } catch (error) {
     console.error('[EDIT-FAIL]', error);
     showEditError(error.message || 'Errore di rete');
     if (ELS.editCellSubmit) {
       ELS.editCellSubmit.disabled = false;
-      ELS.editCellSubmit.textContent = 'Salva su Beds24';
+      ELS.editCellSubmit.textContent = 'Salva modifica';
     }
   } finally {
     S.editing.submitting = false;
@@ -1068,6 +1446,10 @@ export async function handleBookingFormSubmit(event) {
   if (S.bookingForm.submitting) return;
 
   hideBookingErrors();
+  if (hasOutdatedBuildWarning()) {
+    showBookingError(formatOutdatedBuildMessage());
+    return;
+  }
 
   const apartmentUnitId = ELS.bookingFormApartment?.value || '';
   const arrival = ELS.bookingFormArrival?.value || '';
@@ -1117,6 +1499,7 @@ export async function handleBookingFormSubmit(event) {
   try {
     const token = S.session?.access_token;
     if (!token) throw new Error('Sessione non valida');
+    const allowConflictOverride = S.bookingForm.mode === 'update' && S.bookingForm.intent === 'move';
 
     const booking = {
       apartment_unit_id: apartmentUnitId,
@@ -1138,6 +1521,14 @@ export async function handleBookingFormSubmit(event) {
       booking.beds24_booking_id = S.bookingForm.bookingId;
     }
 
+    const requestPayload = {
+      operation: S.bookingForm.mode,
+      booking,
+    };
+    if (allowConflictOverride) {
+      requestPayload.allow_conflicts = true;
+    }
+
     const { response, payload: result } = await fetchJsonWithTimeout(
       '/.netlify/functions/beds24-push-booking',
       {
@@ -1146,10 +1537,7 @@ export async function handleBookingFormSubmit(event) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          operation: S.bookingForm.mode,
-          booking,
-        }),
+        body: JSON.stringify(requestPayload),
       },
       {
         timeoutMessage: 'Il salvataggio della prenotazione ha impiegato troppo tempo. Ricarica la pagina se il pannello resta bloccato.',
@@ -1162,20 +1550,34 @@ export async function handleBookingFormSubmit(event) {
       return;
     }
     if (!response.ok) {
-      const errMsg = result.error || `Errore ${response.status}`;
-      const details = Array.isArray(result.details) ? `: ${result.details.join(', ')}` : '';
-      throw new Error(errMsg + details);
+      throw new Error(buildApiErrorMessage(response, result));
     }
     if (!result.success) {
       throw new Error('Salvataggio non riuscito');
     }
 
+    let syncWarning = '';
+    if (result.local_cache_updated === false) {
+      const fallbackApartmentId = S.bookingMap.get(String(S.bookingForm.bookingId || ''))?.apartment_id || '';
+      const targetApartmentId = S.unitMap.get(String(apartmentUnitId))?.apartment_id || fallbackApartmentId;
+      syncWarning = await syncBookingCacheForApartment(targetApartmentId);
+    }
+
     await reloadCurrentMonth();
     closeBookingForm();
     const baseMessage = S.bookingForm.mode === 'create'
-      ? `Booking creata. ID Beds24: ${result.beds24_booking_id}`
-      : (S.bookingForm.intent === 'move' ? 'Prenotazione spostata' : 'Modifiche salvate');
-    alert(result.warning ? `${baseMessage}\n\nAttenzione: ${result.warning}` : baseMessage);
+      ? (
+        result.beds24_updated === false
+          ? `Prenotazione interna creata. ID interno: ${result.beds24_booking_id}`
+          : `Prenotazione creata. ID Beds24: ${result.beds24_booking_id}`
+      )
+      : (
+        S.bookingForm.intent === 'move'
+          ? (result.beds24_updated === false ? 'Prenotazione interna spostata' : 'Prenotazione spostata')
+          : (result.beds24_updated === false ? 'Prenotazione interna aggiornata' : 'Modifiche salvate')
+      );
+    const warningText = mergeUiWarnings(result.warning, syncWarning);
+    alert(warningText ? `${baseMessage}\n\nAttenzione: ${warningText}` : baseMessage);
   } catch (error) {
     console.error('[BOOKING-FORM-FAIL]', error);
     showBookingError(error.message || 'Errore di rete');
@@ -1184,15 +1586,16 @@ export async function handleBookingFormSubmit(event) {
     if (ELS.bookingFormSubmit) {
       ELS.bookingFormSubmit.disabled = false;
       ELS.bookingFormSubmit.textContent = S.bookingForm.mode === 'create'
-        ? 'Crea booking'
+        ? 'Crea prenotazione'
         : (S.bookingForm.intent === 'move' ? 'Sposta prenotazione' : 'Salva modifiche');
     }
   }
 }
 
-async function reloadCurrentMonth() {
+async function reloadCurrentMonth({ freshInventory = false } = {}) {
   try {
-    await ensureDataLoaded({ monthOnly: true, freshInventory: true });
+    invalidateMonthCache();
+    await ensureDataLoaded({ monthOnly: true, freshInventory });
     RENDER.renderAll?.();
     RENDER.closeDrawer?.();
   } catch (error) {
@@ -1379,7 +1782,7 @@ function computeBulkSelection() {
   for (const unit of units) {
     const unitBookings = S.bookingsByUnit.get(String(unit.id)) || [];
     for (const date of dates) {
-      const hasBooking = unitBookings.some((booking) => booking.check_in <= date && booking.check_out > date);
+      const hasBooking = unitBookings.some((booking) => isBlockingBooking(booking) && booking.check_in <= date && booking.check_out > date);
       if (hasBooking) {
         skippedBookings += 1;
         continue;
@@ -1477,6 +1880,10 @@ function updateBulkPreview() {
 
 export async function handleBulkSubmit() {
   if (S.bulk.submitting) return;
+  if (hasOutdatedBuildWarning()) {
+    showBulkError(formatOutdatedBuildMessage());
+    return;
+  }
 
   const { cells } = computeBulkSelection();
   if (!cells.length || cells.length > 500) return;
@@ -1551,32 +1958,17 @@ export async function handleBulkSubmit() {
       },
     );
     if (!response.ok) {
-      const errMsg = payload.error || `Errore ${response.status}`;
-      const details = Array.isArray(payload.details) ? `: ${payload.details.join(', ')}` : '';
-      throw new Error(errMsg + details);
+      throw new Error(buildApiErrorMessage(response, payload));
     }
     if (!payload.success) {
       throw new Error('Salvataggio non riuscito');
     }
 
-    validChanges.forEach((change) => {
-      const key = `${change.apartment_unit_id}:${change.date_from}`;
-      const existing = S.calendarDayByUnitDate.get(key) || {};
-      const updated = {
-        ...existing,
-        apartment_unit_id: change.apartment_unit_id,
-        date: change.date_from,
-      };
-      if (change.price !== undefined) updated.price = change.price;
-      if (change.min_stay !== undefined) updated.min_stay = change.min_stay;
-      if (change.closed !== undefined) {
-        updated.closed = change.closed;
-        updated.available = change.closed === false;
-      }
-      S.calendarDayByUnitDate.set(key, updated);
-    });
+    const effectiveChanges = Array.isArray(payload.effective_changes) ? payload.effective_changes : validChanges;
+    reapplyCalendarDayChangesLocally(effectiveChanges);
 
-    await reloadCurrentMonth();
+    await reloadCurrentMonth({ freshInventory: true });
+    reapplyCalendarDayChangesLocally(effectiveChanges);
 
     S.bulk.submitting = false;
     if (ELS.bulkSubmit) {
@@ -1588,8 +1980,8 @@ export async function handleBulkSubmit() {
     const warningText = collectCalendarWarnings(payload);
     alert(
       warningText
-        ? `Modifica massiva completata: ${validChanges.length} celle aggiornate.\n\nAttenzione: ${warningText}`
-        : `Modifica massiva completata: ${validChanges.length} celle aggiornate.`,
+        ? `${payload.beds24_updated === false ? 'Modifica massiva completata nel calendario interno' : 'Modifica massiva completata'}: ${validChanges.length} celle aggiornate.\n\nAttenzione: ${warningText}`
+        : `${payload.beds24_updated === false ? 'Modifica massiva completata nel calendario interno' : 'Modifica massiva completata'}: ${validChanges.length} celle aggiornate.`,
     );
     RENDER.renderAll?.();
   } catch (error) {

@@ -1,11 +1,8 @@
 const { createClient } = require('@supabase/supabase-js');
-const { normalizeSupabaseUrl } = require('./_lib/shared-auth');
+const { normalizeSupabaseUrl, BEDS24_URL, getBeds24Token } = require('./_lib/shared-auth');
 
-const BEDS24_URL = 'https://api.beds24.com/v2';
 const DAYS_TO_SYNC = 60;
 const CRON_EXPRESSION = '0 2 * * *';
-
-let beds24TokenCache = null;
 
 async function runNightlySync() {
   console.log('[CRON-SYNC] Started at', new Date().toISOString());
@@ -128,35 +125,7 @@ exports.config = {
 };
 
 async function getBeds24AccessToken(env) {
-  if (beds24TokenCache && beds24TokenCache.expiresAt > Date.now() + 15 * 1000) {
-    return beds24TokenCache.token;
-  }
-
-  const response = await fetch(`${BEDS24_URL}/authentication/token`, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-      refreshToken: env.BEDS24_REFRESH_TOKEN,
-    },
-  });
-
-  if (!response.ok) {
-    const detail = await safeReadText(response);
-    throw new Error(`Beds24 auth failed: ${response.status}${detail ? ` ${detail}` : ''}`);
-  }
-
-  const data = await response.json();
-  const token = String(data?.token || data?.data?.token || '').trim();
-  if (!token) {
-    throw new Error('Beds24 auth failed: token mancante');
-  }
-
-  const expiresInSeconds = Number(data?.expiresIn || data?.data?.expiresIn || 3600);
-  beds24TokenCache = {
-    token,
-    expiresAt: Date.now() + Math.max(60, expiresInSeconds - 60) * 1000,
-  };
-  return token;
+  return getBeds24Token(env.BEDS24_REFRESH_TOKEN, true);
 }
 
 async function getApartmentUnits(env) {

@@ -472,6 +472,13 @@ input {
   margin-top: 4px;
 }
 
+.month-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
 .page-body {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
@@ -658,6 +665,37 @@ input {
 .timeline-top-scrollbar::-webkit-scrollbar-thumb:hover,
 .timeline-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(151, 117, 54, 0.88);
+}
+
+.calendar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.calendar-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+
+.calendar-search-label {
+  font-size: 0.82rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.calendar-search input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font: inherit;
+  background: #fff;
 }
 
 .timeline-shell {
@@ -951,6 +989,18 @@ input {
   background: repeating-linear-gradient(45deg, #f0ebe0, #f0ebe0 4px, #e8dcc0 4px, #e8dcc0 8px);
 }
 
+.day-cell.local-open {
+  background: linear-gradient(180deg, rgba(232, 245, 233, 0.96) 0%, rgba(248, 252, 248, 0.98) 100%);
+}
+
+.day-cell.local-open.weekend {
+  background: linear-gradient(180deg, rgba(225, 239, 227, 0.96) 0%, rgba(243, 248, 244, 0.98) 100%);
+}
+
+.day-cell.local-open:hover {
+  background: linear-gradient(180deg, rgba(223, 239, 225, 0.98) 0%, rgba(240, 247, 241, 1) 100%);
+}
+
 .day-cell.has-booking.unavail {
   background: repeating-linear-gradient(45deg, rgba(240, 235, 224, 0.92), rgba(240, 235, 224, 0.92) 4px, rgba(232, 220, 192, 0.92) 4px, rgba(232, 220, 192, 0.92) 8px);
 }
@@ -995,6 +1045,51 @@ input {
 
 .day-cell.unavail .cell-info {
   display: none;
+}
+
+.day-cell.unavail.show-closed-price .cell-info {
+  display: flex;
+  padding-top: 8px;
+  opacity: 0.74;
+}
+
+.day-cell.unavail.show-closed-price .cell-price {
+  color: rgba(57, 49, 37, 0.92);
+}
+
+.cell-empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 100%;
+  padding: 2px 1px;
+  pointer-events: none;
+  user-select: none;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(71, 107, 79, 0.92);
+}
+
+.cell-empty-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(92, 141, 103, 0.95);
+  box-shadow: 0 0 0 3px rgba(92, 141, 103, 0.12);
+}
+
+.cell-empty-state.is-local-only {
+  color: rgba(89, 77, 57, 0.78);
+}
+
+.cell-empty-state.is-local-only::before {
+  background: rgba(147, 126, 90, 0.92);
+  box-shadow: 0 0 0 3px rgba(147, 126, 90, 0.12);
 }
 
 .cell-badge {
@@ -1367,21 +1462,6 @@ input {
   color: var(--ink);
 }
 
-.detail-link {
-  color: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.detail-note {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.45;
-}
-
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1707,6 +1787,15 @@ input {
 
 .page-body.sidebar-collapsed {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.page-body.owner-single-apartment {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page-body.owner-single-apartment .sidebar-toggle,
+.page-body.owner-single-apartment .sidebar {
+  display: none;
 }
 
 .page-body {
@@ -2801,6 +2890,17 @@ input {
   border-top: 1px solid var(--line);
 }
 
+.drawer-inline-warning {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(180, 139, 68, 0.34);
+  border-radius: 12px;
+  background: rgba(248, 239, 207, 0.78);
+  color: var(--warning-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .drawer-booking-actions .btn {
   flex: 1 1 180px;
 }
@@ -2867,3 +2967,13 @@ input {
   content: "●";
   font-size: 10px;
 }
+
+/* Guest contacts remain readable in the grid, detail drawer and mobile list. */
+.bar-content { display: flex; flex-direction: column; min-width: 0; gap: 1px; text-align: left; }
+.bar-content .bar-label, .bar-phone { overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.bar-phone { font-size: 10px; font-weight: 500; }
+.booking-phone { overflow-wrap: anywhere; }
+.booking-phone a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+.phone-source { display: block; margin-top: 3px; font-size: 11px; font-weight: 400; }
+.phone-help { line-height: 1.4; overflow-wrap: normal; }
