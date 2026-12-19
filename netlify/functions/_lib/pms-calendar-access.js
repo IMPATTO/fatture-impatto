@@ -3,8 +3,11 @@ const GLOBAL_PMS_EDITOR_EMAILS = new Set([
   'contabilita@illupoaffitta.com',
   'info@marcovenzon.com',
   'veronica.dieta@gmail.com',
-  'jessica.appartamenticaldari@gmail.com',
   'cerulliserena@gmail.com',
+]);
+
+const GLOBAL_PMS_VIEWER_EMAILS = new Set([
+  'jessica.appartamenticaldari@gmail.com',
 ]);
 
 function normalizeEmail(value) {
@@ -15,17 +18,84 @@ function normalizeId(value) {
   return String(value || '').trim();
 }
 
+function isMissingRelationError(error) {
+  const code = String(error?.code || '');
+  const message = String(error?.message || error?.details || '').toLowerCase();
+  return code === '42P01'
+    || code === 'PGRST205'
+    || message.includes('pms_calendar_global_roles')
+    || message.includes('does not exist')
+    || message.includes('schema cache');
+}
+
+async function loadGlobalRoleFromDb(supabase, email) {
+  if (!supabase || !email) {
+    return { tableAvailable: false, role: null };
+  }
+
+  const { data, error } = await supabase
+    .from('pms_calendar_global_roles')
+    .select('role')
+    .eq('login_email', email)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingRelationError(error)) {
+      return { tableAvailable: false, role: null };
+    }
+    throw new Error(`pms_calendar_global_roles lookup failed: ${error.message}`);
+  }
+
+  return {
+    tableAvailable: true,
+    role: data?.role ? String(data.role).trim() : null,
+  };
+}
+
+async function resolveGlobalRole(supabase, email) {
+  const normalizedEmail = normalizeEmail(email);
+  const fallbackEditor = GLOBAL_PMS_EDITOR_EMAILS.has(normalizedEmail);
+  const fallbackViewer = GLOBAL_PMS_VIEWER_EMAILS.has(normalizedEmail);
+
+  try {
+    const dbRole = await loadGlobalRoleFromDb(supabase, normalizedEmail);
+    if (dbRole.tableAvailable) {
+      return {
+        isGlobalEditor: dbRole.role === 'global_editor',
+        isGlobalViewer: dbRole.role === 'global_viewer',
+        source: 'database',
+      };
+    }
+  } catch (error) {
+    if (!isMissingRelationError(error)) {
+      console.warn('[pms-calendar-access] global roles lookup failed, using fallback', error.message);
+    }
+  }
+
+  return {
+    isGlobalEditor: fallbackEditor,
+    isGlobalViewer: fallbackViewer,
+    source: 'fallback',
+  };
+}
+
 async function resolvePmsCalendarScope(supabase, email) {
   const normalizedEmail = normalizeEmail(email);
-  const isGlobalEditor = GLOBAL_PMS_EDITOR_EMAILS.has(normalizedEmail);
+  const globalRole = await resolveGlobalRole(supabase, normalizedEmail);
+  const isGlobalEditor = globalRole.isGlobalEditor;
+  const isGlobalViewer = globalRole.isGlobalViewer;
+  const canViewAll = isGlobalEditor || isGlobalViewer;
 
   const result = {
     email: normalizedEmail,
     isGlobalEditor,
+    isGlobalViewer,
+    canViewAll,
     apartmentIds: [],
     editableApartmentIds: [],
-    canViewAny: isGlobalEditor,
+    canViewAny: canViewAll,
     canEditAny: isGlobalEditor,
+    globalRoleSource: globalRole.source,
   };
 
   if (!supabase || !normalizedEmail) {
@@ -63,7 +133,7 @@ async function resolvePmsCalendarScope(supabase, email) {
 function canViewApartment(scope, apartmentId) {
   const normalizedId = normalizeId(apartmentId);
   if (!normalizedId) return false;
-  if (scope?.isGlobalEditor) return true;
+  if (scope?.canViewAll) return true;
   return Array.isArray(scope?.apartmentIds) && scope.apartmentIds.includes(normalizedId);
 }
 
@@ -76,8 +146,10 @@ function canEditApartment(scope, apartmentId) {
 
 module.exports = {
   GLOBAL_PMS_EDITOR_EMAILS,
+  GLOBAL_PMS_VIEWER_EMAILS,
   normalizeEmail,
   normalizeId,
+  resolveGlobalRole,
   resolvePmsCalendarScope,
   canViewApartment,
   canEditApartment,

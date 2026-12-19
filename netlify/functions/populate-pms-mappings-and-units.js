@@ -1,3 +1,6 @@
+const { getBearerToken, getSupabaseUserFromToken, normalizeSupabaseUrl } = require('./_lib/shared-auth');
+const { resolvePmsCalendarScope } = require('./_lib/pms-calendar-access');
+
 const { createClient } = require('@supabase/supabase-js');
 
 const BEDS24_URL = 'https://api.beds24.com/v2';
@@ -6,6 +9,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Cache-Control': 'private, no-store',
   'Content-Type': 'application/json; charset=utf-8',
 };
 
@@ -18,6 +22,21 @@ exports.handler = async (event) => {
 
   if (event.httpMethod !== 'GET') {
     return respond(405, { error: 'Method not allowed' });
+  }
+
+  const token = getBearerToken(event.headers || {});
+  if (!token) return respond(401, { error: 'Unauthorized' });
+
+  const user = await getSupabaseUserFromToken(token);
+  if (!user?.id) return respond(401, { error: 'Unauthorized' });
+  const scopeClient = createClient(
+    normalizeSupabaseUrl(process.env.SUPABASE_RUNTIME_URL || process.env.SUPABASE_URL, 'https://tysxeikqbgebpfyblgeb.supabase.co'),
+    process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY,
+    { auth: { autoRefreshToken: false, persistSession: false } },
+  );
+  const scope = await resolvePmsCalendarScope(scopeClient, user.email || '');
+  if (!scope.isGlobalEditor) {
+    return respond(403, { error: 'Forbidden' });
   }
 
   const query = event.queryStringParameters || {};

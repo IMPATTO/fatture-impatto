@@ -1,7 +1,9 @@
+import { getLocaleTag } from './i18n.js?v=20261219a';
+
 export const CALENDAR_VISIBLE_DAYS = 60;
 
 export function formatMonthLabel(date) {
-  return date.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }).replace(/^\w/, (c) => c.toUpperCase());
+  return date.toLocaleDateString(getLocaleTag(), { month: 'long', year: 'numeric' }).replace(/^\w/, (c) => c.toUpperCase());
 }
 
 export function formatRangeLabel(date) {
@@ -12,27 +14,27 @@ export function formatRangeLabel(date) {
 }
 
 export function formatWeekday(date) {
-  return date.toLocaleDateString('it-IT', { weekday: 'short' }).replace('.', '').toUpperCase();
+  return date.toLocaleDateString(getLocaleTag(), { weekday: 'short' }).replace('.', '').toUpperCase();
 }
 
 export function formatDayMonthYear(date) {
-  return date.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+  return date.toLocaleDateString(getLocaleTag(), { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 export function formatDate(value) {
   if (!value) return '—';
-  return parseIsoDate(value).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return parseIsoDate(value).toLocaleDateString(getLocaleTag(), { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 export function formatDateTime(value) {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleString(getLocaleTag(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 export function formatPrice(value) {
-  return new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value || 0));
+  return new Intl.NumberFormat(getLocaleTag(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value || 0));
 }
 
 export function minutesAgoLabel(value) {

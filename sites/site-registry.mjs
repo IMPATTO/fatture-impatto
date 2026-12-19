@@ -141,9 +141,12 @@ export const siteRegistry = {
     ],
     assets: [
       'js/legacy-host-redirect.js',
+      'js/site-links.js',
       'js/supabase-client.js',
       'js/calendario.js',
+      'js/lupo-workspace.js',
       'css/calendario.css',
+      'css/lupo-workspace.css',
     ],
     functions: [
       'beds24-inspect',
@@ -153,6 +156,7 @@ export const siteRegistry = {
       'cron-sync-prices-nightly',
       'beds24-sync-bookings',
       'get-calendar-calendario',
+      'get-calendar-booking-contacts',
       'populate-pms-mappings-and-units',
       'sync-beds24-calendar-background',
       'update-calendar-inventory',

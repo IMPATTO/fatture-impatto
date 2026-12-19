@@ -1,8 +1,10 @@
 const crypto = require('crypto');
-const { createClient } = require('@supabase/supabase-js');
 
 const DEFAULT_SUPABASE_URL = 'https://tysxeikqbgebpfyblgeb.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_oMSD-SJgBZAA3Hql6vbxHg_0l2t9S5F';
+const BEDS24_URL = 'https://api.beds24.com/v2';
+
+let beds24TokenCache = null;
 
 const INTERNAL_ALLOWED_EMAILS = new Set([
   'fatturazione@illupoaffitta.com',
@@ -63,6 +65,10 @@ function getSupabaseRuntimeConfig() {
       process.env.SUPABASE_ANON_PUBLIC_KEY ||
       DEFAULT_SUPABASE_ANON_KEY,
   };
+}
+
+function getSupabaseCreateClient() {
+  return require('@supabase/supabase-js').createClient;
 }
 
 function getBearerToken(headers = {}) {
@@ -171,6 +177,7 @@ async function getSupabaseUserFromToken(token) {
   if (!cleanToken) return null;
 
   const config = getSupabaseRuntimeConfig();
+  const createClient = getSupabaseCreateClient();
   const client = createClient(config.url, config.anonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
@@ -228,10 +235,99 @@ async function getAuthContextFromHeaders(headers = {}, options = {}) {
   return null;
 }
 
+async function getBeds24Token(rawKey, preferRefresh = false, options = {}) {
+  const sourceKey = String(rawKey || '').trim();
+  if (!sourceKey) return null;
+
+  const now = typeof options.now === 'function' ? options.now : Date.now;
+  if (
+    beds24TokenCache
+    && beds24TokenCache.sourceKey === sourceKey
+    && beds24TokenCache.expiresAt > now() + 15 * 1000
+  ) {
+    return beds24TokenCache.token;
+  }
+
+  if (!preferRefresh) {
+    return sourceKey;
+  }
+
+  const fetchImpl = options.fetchImpl || fetch;
+  let response;
+  try {
+    response = await fetchImpl(`${BEDS24_URL}/authentication/token`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        refreshToken: sourceKey,
+      },
+    });
+  } catch (_error) {
+    return sourceKey;
+  }
+
+  if (!response?.ok) {
+    return sourceKey;
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch (_error) {
+    return sourceKey;
+  }
+
+  const token = String(payload?.token || payload?.data?.token || '').trim();
+  if (!token) {
+    return sourceKey;
+  }
+
+  const expiresInSeconds = Number(payload?.expiresIn || payload?.data?.expiresIn || 3600);
+  beds24TokenCache = {
+    sourceKey,
+    token,
+    expiresAt: now() + Math.max(60, expiresInSeconds - 60) * 1000,
+  };
+  return token;
+}
+
+async function beds24Fetch(path, rawKey, options = {}, helperOptions = {}) {
+  const fetchImpl = helperOptions.fetchImpl || fetch;
+  const request = async (token) => {
+    const headers = { ...(options.headers || {}) };
+    if (!Object.prototype.hasOwnProperty.call(headers, 'Accept') && !Object.prototype.hasOwnProperty.call(headers, 'accept')) {
+      headers.Accept = 'application/json';
+    }
+    if (token) headers.token = token;
+
+    return fetchImpl(`${BEDS24_URL}${path}`, {
+      ...options,
+      headers,
+    });
+  };
+
+  let response = await request(await getBeds24Token(rawKey, false, helperOptions));
+  if (response.status !== 401) return response;
+
+  const refreshedToken = await getBeds24Token(rawKey, true, helperOptions);
+  if (refreshedToken && refreshedToken !== String(rawKey || '').trim()) {
+    response = await request(refreshedToken);
+  }
+
+  return response;
+}
+
+function resetBeds24TokenCache() {
+  beds24TokenCache = null;
+}
+
 module.exports = {
+  BEDS24_URL,
   INTERNAL_ALLOWED_EMAILS,
+  beds24Fetch,
   getAuthContextFromHeaders,
   getBearerToken,
+  getBeds24Token,
   getInternalSupabaseUserFromHeaders,
   getSharedSessionSecret,
   getSupabaseRuntimeConfig,
@@ -239,6 +335,7 @@ module.exports = {
   isInternalAllowedEmail,
   normalizeSupabaseUrl,
   parsePasswordList,
+  resetBeds24TokenCache,
   signSharedSession,
   verifySharedSession,
 };

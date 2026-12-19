@@ -1,4 +1,8 @@
+const { getBearerToken, getSupabaseUserFromToken, normalizeSupabaseUrl } = require('./_lib/shared-auth');
+const { resolvePmsCalendarScope } = require('./_lib/pms-calendar-access');
+
 const { createClient } = require('@supabase/supabase-js');
+const { resolveApartmentPropertyId } = require('./_lib/beds24-apartment-ids');
 
 const BEDS24_URL = 'https://api.beds24.com/v2';
 
@@ -6,6 +10,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Cache-Control': 'private, no-store',
   'Content-Type': 'application/json',
 };
 
@@ -18,6 +23,21 @@ exports.handler = async (event) => {
 
   if (event.httpMethod !== 'POST') {
     return respond(405, { error: 'Method not allowed' });
+  }
+
+  const token = getBearerToken(event.headers || {});
+  if (!token) return respond(401, { error: 'Unauthorized' });
+
+  const user = await getSupabaseUserFromToken(token);
+  if (!user?.id) return respond(401, { error: 'Unauthorized' });
+  const scopeClient = createClient(
+    normalizeSupabaseUrl(process.env.SUPABASE_RUNTIME_URL || process.env.SUPABASE_URL, 'https://tysxeikqbgebpfyblgeb.supabase.co'),
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY,
+    { auth: { autoRefreshToken: false, persistSession: false } },
+  );
+  const scope = await resolvePmsCalendarScope(scopeClient, user.email || '');
+  if (!scope.isGlobalEditor) {
+    return respond(403, { error: 'Forbidden' });
   }
 
   const env = {
@@ -34,16 +54,6 @@ exports.handler = async (event) => {
   }
 
   const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
-  const authHeader = event.headers.authorization || event.headers.Authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    return respond(401, { error: 'Unauthorized' });
-  }
-
-  const token = authHeader.replace('Bearer ', '').trim();
-  const { data: authData, error: authError } = await supabase.auth.getUser(token);
-  if (authError || !authData?.user) {
-    return respond(401, { error: 'Unauthorized' });
-  }
 
   let body;
   try {
@@ -71,7 +81,7 @@ exports.handler = async (event) => {
     if (apartmentId) {
       const { data: apartmentData, error: apartmentError } = await supabase
         .from('apartments')
-        .select('id,nome_appartamento,beds24_room_id')
+        .select('id,nome_appartamento,beds24_property_id,beds24_room_id,beds24_calendar_room_id')
         .eq('id', apartmentId)
         .limit(1)
         .maybeSingle();
@@ -82,7 +92,7 @@ exports.handler = async (event) => {
       if (!apartmentData?.id) {
         return respond(404, { error: 'Appartamento non trovato' });
       }
-      if (String(apartmentData.beds24_room_id || '') !== propertyId) {
+      if (resolveApartmentPropertyId(apartmentData) !== propertyId) {
         return respond(400, { error: 'propertyId non coerente con il mapping Beds24 dell’appartamento' });
       }
       apartment = apartmentData;

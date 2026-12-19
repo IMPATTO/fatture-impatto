@@ -1,3 +1,6 @@
+const { getBearerToken, getSupabaseUserFromToken, normalizeSupabaseUrl } = require('./_lib/shared-auth');
+const { resolvePmsCalendarScope } = require('./_lib/pms-calendar-access');
+
 /**
  * Read-only diagnostica Beds24 per ispezionare la struttura reale dell'account.
  * Esempio browser: /.netlify/functions/beds24-inspect?propertyId=324764
@@ -23,6 +26,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Cache-Control': 'private, no-store',
   'Content-Type': 'application/json; charset=utf-8',
 };
 
@@ -35,6 +39,21 @@ exports.handler = async (event) => {
 
   if (event.httpMethod !== 'GET') {
     return respond(405, { error: 'Method not allowed' });
+  }
+
+  const token = getBearerToken(event.headers || {});
+  if (!token) return respond(401, { error: 'Unauthorized' });
+
+  const user = await getSupabaseUserFromToken(token);
+  if (!user?.id) return respond(401, { error: 'Unauthorized' });
+  const supabase = require('@supabase/supabase-js').createClient(
+    normalizeSupabaseUrl(process.env.SUPABASE_RUNTIME_URL || process.env.SUPABASE_URL, 'https://tysxeikqbgebpfyblgeb.supabase.co'),
+    process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY,
+    { auth: { autoRefreshToken: false, persistSession: false } },
+  );
+  const scope = await resolvePmsCalendarScope(supabase, user.email || '');
+  if (!scope.isGlobalEditor) {
+    return respond(403, { error: 'Forbidden' });
   }
 
   const query = event.queryStringParameters || {};
@@ -67,7 +86,7 @@ exports.handler = async (event) => {
   const bookingsPlus90 = isoDateUtc(addDaysUtc(parseIsoDateUtc(today), 90));
   const bookingsPlus180 = isoDateUtc(addDaysUtc(parseIsoDateUtc(today), 180));
 
-  const authMeta = buildAuthMeta(rawAuthKey);
+  const authMeta = buildAuthMeta();
   const output = {
     requested_at: new Date().toISOString(),
     mode: propertyId ? 'single-property' : 'all-properties',
@@ -101,8 +120,6 @@ exports.handler = async (event) => {
     auth: {
       env_used: 'BEDS24_API_KEY',
       pattern_auth_used: authMeta.pattern_auth_used,
-      token_masked: authMeta.token_masked,
-      token_hint: authMeta.token_hint,
       warnings: authMeta.warnings,
     },
     legacy_calendar_audit: {
@@ -159,7 +176,7 @@ exports.handler = async (event) => {
   };
 
   try {
-    output.diagnostics.auth_probe = await probeAuth(rawAuthKey);
+    output.diagnostics.auth_probe = await probeAuth();
   } catch (error) {
     return respond(500, {
       error: 'Diagnostica Beds24 fallita',
@@ -646,24 +663,20 @@ async function inspectProperty({
   return result;
 }
 
-function buildAuthMeta(rawKey) {
+function buildAuthMeta() {
   const warnings = [];
   warnings.push('Nel progetto il nome env `BEDS24_API_KEY` e ambiguo: in piu punti viene usato come refresh token da scambiare con `/authentication/token`.');
   return {
     pattern_auth_used: 'prima usa il valore di BEDS24_API_KEY come token diretto; su 401 o in helper dedicati lo tratta come refresh token e chiama GET /authentication/token; poi usa il token ottenuto nell header `token`.',
-    token_masked: maskSecret(rawKey),
-    token_hint: looksLikeRefreshToken(rawKey) ? 'valore compatibile con refresh token / long-lived token' : 'valore corto, potrebbe essere token diretto o configurazione non standard',
     warnings,
   };
 }
 
-async function probeAuth(rawKey) {
-  const token = await getBeds24AccessToken({ env: process.env, forceRefresh: true });
+async function probeAuth() {
+  await getBeds24AccessToken({ env: process.env, forceRefresh: true });
   return {
     ok: true,
     env_used: 'BEDS24_API_KEY',
-    refresh_token_masked: maskSecret(rawKey),
-    access_token_masked: maskSecret(token),
     pattern_confirmed: 'GET /authentication/token con header refreshToken, poi chiamate API con header token',
   };
 }
@@ -1141,13 +1154,6 @@ function firstDefined(...values) {
 function looksLikeRefreshToken(value) {
   const text = String(value || '').trim();
   return text.length >= 24;
-}
-
-function maskSecret(value) {
-  const raw = String(value || '');
-  if (!raw) return '';
-  if (raw.length <= 8) return `${raw.slice(0, 2)}***`;
-  return `${raw.slice(0, 4)}***${raw.slice(-4)}`;
 }
 
 function maskEmail(value) {

@@ -1,4 +1,6 @@
 export const OCCUPYING_STATUSES = ['confirmed', 'new', 'request', 'black'];
+// 5/12/2026 (Marco): owner/limited calendars (hidePrices) show only confirmed bookings (+ manual blocks), never requests, inquiries or cancelled.
+export const OWNER_VISIBLE_STATUSES = ['confirmed', 'new', 'black'];
 
 export const STATUS_LABELS = {
   confirmed: 'Confermata',
@@ -10,8 +12,11 @@ export const STATUS_LABELS = {
 };
 
 export const CITY_PRIORITY = [
+  'Marco',
+  'Appartamenti a stanze',
   'Cattolica',
   'Rimini',
+  'Savignano',
   'Riccione',
   'Misano Adriatico',
   'San Giovanni in Marignano',
@@ -20,17 +25,14 @@ export const CITY_PRIORITY = [
   'Gradara',
   'Montelabbate',
   'Fanano',
-  'Valtournenche',
   "Val d'Aosta",
-  "Val D'Aosta",
-  "Valle d'Aosta",
-  "Valle D'Aosta",
   'Verona',
 ];
 
 export const KNOWN_CITY_MAP = [
   [/cattolica/i, 'Cattolica'],
   [/rimini|viserbella|viserba|rivazzurra|miramare/i, 'Rimini'],
+  [/savignano/i, 'Savignano'],
   [/riccione/i, 'Riccione'],
   [/misano/i, 'Misano Adriatico'],
   [/san giovanni in marignano/i, 'San Giovanni in Marignano'],
@@ -39,8 +41,7 @@ export const KNOWN_CITY_MAP = [
   [/gradara/i, 'Gradara'],
   [/montelabbate|montellabbate/i, 'Montelabbate'],
   [/fanano/i, 'Fanano'],
-  [/valle\s+d[' ]aosta|val\s+d[' ]aosta/i, "Val d'Aosta"],
-  [/valtournenche/i, 'Valtournenche'],
+  [/valle\s+d[' ]aosta|val\s+d[' ]aosta|valtournenche|ch[aâ]tillon|casa\s+danile|torgnon|antey|cervino|chaloz|grolla\s+a|condominio\s+lisa/i, "Val d'Aosta"],
   [/verona/i, 'Verona'],
 ];
 
@@ -55,16 +56,21 @@ export const CHANNEL_CONFIG = {
   jessica_caldari: { className: 'channel-jessica_caldari', label: 'Jessica Caldari' },
   serena_cerulli: { className: 'channel-serena_cerulli', label: 'Serena Cerulli' },
   app: { className: 'channel-app', label: 'App' },
+  occupied: { className: 'channel-direct', label: 'Occupato' },
+  blocked: { className: 'channel-block_or_internal', label: 'Bloccato' },
 };
 
 export const SIDEBAR_STORAGE_KEY = 'calendario:sidebar:collapsed';
+
+export const PMS_VIEWER_EMAILS = new Set([
+  'jessica.appartamenticaldari@gmail.com',
+]);
 
 export const PMS_EDITOR_EMAILS = new Set([
   'fatturazione@illupoaffitta.com',
   'contabilita@illupoaffitta.com',
   'info@marcovenzon.com',
   'veronica.dieta@gmail.com',
-  'jessica.appartamenticaldari@gmail.com',
   'cerulliserena@gmail.com',
 ]);
 
@@ -78,6 +84,9 @@ export const S = {
   syncing: false,
   syncingPrices: false,
   isPmsEditor: false,
+  hidePrices: false,
+  // 7/12/2026: app_metadata.calendar_hide_guests => viewer sees only occupied/free (no guest, channel, price, contacts, notes).
+  hideGuests: false,
   calendarAccessMode: 'viewer',
   calendarAccessHasRows: false,
   calendarAccessibleApartmentIds: new Set(),
@@ -100,6 +109,11 @@ export const S = {
   orphanCount: 0,
   lastSync: null,
   lastNightlySync: null,
+  buildVersion: '',
+  latestAvailableBuildVersion: '',
+  buildVersionLastCheckedAt: 0,
+  buildVersionCheckInFlight: false,
+  versionWarning: '',
   _skipWarningLogged: false,
   expandedResidences: new Set(),
   collapsedCities: new Set(),
@@ -149,6 +163,7 @@ export const S = {
     channels: new Set(),
     statuses: new Set(OCCUPYING_STATUSES),
     availableNights: 0,
+    searchQuery: '',
   },
 };
 

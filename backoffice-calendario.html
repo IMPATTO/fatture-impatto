@@ -7,10 +7,12 @@
   <script src="/js/legacy-host-redirect.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/supabase-client.js"></script>
+  <script src="/js/site-links.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/calendario.css?v=20261120a" />
+  <link rel="stylesheet" href="/css/calendario.css?v=20261219a" />
+<link rel="stylesheet" href="/css/lupo-workspace.css"><script defer src="/js/lupo-workspace.js"></script>
 </head>
 <body>
   <div id="loginOverlay" class="login-overlay hidden" aria-hidden="true">
@@ -20,8 +22,8 @@
       <p class="login-copy">Accedi con il tuo account operativo per consultare il calendario PMS centrale.</p>
       <form id="loginForm" class="login-form">
         <label>
-          <span>Email</span>
-          <input id="loginEmail" type="email" placeholder="nome@azienda.it" autocomplete="username" autocapitalize="off" spellcheck="false" required />
+          <span>Username o email</span>
+          <input id="loginEmail" type="text" placeholder="es. pulizie.impatto oppure nome@azienda.it" autocomplete="username" autocapitalize="off" spellcheck="false" required />
         </label>
         <label>
           <span>Password</span>
@@ -34,18 +36,18 @@
   </div>
 
   <nav class="navbar" id="mainNavbar">
-    <a href="/backoffice.html" class="navbar-brand">Impatto</a>
+    <a class='navbar-brand' href='/backoffice' id='navbarBrand'>Impatto</a>
     <button class="navbar-toggle" id="navbarToggle" aria-label="Apri menu" aria-expanded="false" aria-controls="navbarMenu">☰</button>
     <div class="navbar-menu" id="navbarMenu">
-      <a href="/backoffice.html" class="navbar-link">Fatturazione</a>
-      <a href="/backoffice-documenti.html" class="navbar-link">Documenti</a>
-      <a href="/backoffice-portale.html" class="navbar-link">Portale</a>
-      <a href="/backoffice-richieste.html" class="navbar-link">Richieste</a>
-      <a href="/backoffice-operativita.html" class="navbar-link">Operativita</a>
-      <a href="/backoffice-beds24-messaggi.html" class="navbar-link">Beds24 Messaggi</a>
-      <a href="/backoffice-beds24-reviews.html" class="navbar-link">Beds24 Reviews</a>
-      <a href="/backoffice-contabilita.html" class="navbar-link">Contabilita</a>
-      <a href="/backoffice-calendario.html" class="navbar-link active">Calendario</a>
+      <a class='navbar-link' data-nav-scope='internal' href='/backoffice'>Fatturazione</a>
+      <a class='navbar-link' data-nav-scope='internal' href='/backoffice-documenti'>Documenti</a>
+      <a class='navbar-link' data-nav-scope='internal' href='/backoffice-portale'>Portale</a>
+      <a class='navbar-link' data-nav-scope='internal' href='/backoffice-richieste'>Richieste</a>
+      <a class='navbar-link' data-nav-scope='internal' href='/backoffice-operativita'>Operativita</a>
+      <a class='navbar-link' data-nav-scope='internal' href='/backoffice-beds24-messaggi'>Beds24 Messaggi</a>
+      <a class='navbar-link' data-nav-scope='internal' href='/backoffice-beds24-reviews'>Beds24 Reviews</a>
+      <a class='navbar-link' data-nav-scope='internal' href='/backoffice-contabilita'>Contabilita</a>
+      <a class='navbar-link active' data-nav-scope='calendar' href='/backoffice-calendario'>Calendario</a>
       <span class="navbar-user" id="navUser">—</span>
       <button id="logoutBtn" class="navbar-link navbar-link-button" type="button">Esci</button>
     </div>
@@ -54,17 +56,12 @@
   <div id="app" class="page-shell hidden">
     <header class="page-header" id="pageHeader">
       <div class="page-headline">
-        <p class="page-kicker">PMS centrale</p>
-        <h1>Calendario</h1>
+        <p class="page-kicker" id="pageKicker">PMS centrale</p>
+        <h1 id="pageTitle">Calendario</h1>
         <p id="rangeInfo" class="page-range">Dal — al —</p>
       </div>
 
       <div class="page-controls">
-        <div class="view-toggle" role="group" aria-label="Modalita vista">
-          <button type="button" class="btn btn-ghost btn-small" disabled title="Disponibile in una fase successiva">Tabella</button>
-          <button type="button" class="btn btn-primary btn-small" aria-pressed="true">Calendario</button>
-        </div>
-
         <div class="month-nav" aria-label="Navigazione mese">
           <button id="prevMonthBtn" type="button" class="icon-btn" aria-label="Mese precedente">‹</button>
           <button id="monthPickerBtn" type="button" class="month-label" aria-label="Scegli mese"></button>
@@ -73,7 +70,6 @@
         </div>
 
         <div class="action-row">
-          <button type="button" class="btn btn-ghost" disabled title="Disponibile in Fase 3">+ Nuova prenotazione</button>
           <button id="refreshBtn" type="button" class="btn btn-primary">Aggiorna da Beds24</button>
           <button id="syncPricesBtn" type="button" class="btn btn-ghost" title="Sincronizza prezzi prossimi 7 giorni da Beds24">Sync prezzi</button>
           <div id="lastSyncBadge" class="last-sync-badge hidden" title="Ultimo sync notturno"></div>
@@ -139,6 +135,13 @@
       </aside>
 
       <section class="calendar-panel">
+        <div class="calendar-toolbar">
+          <label class="calendar-search" for="calendarSearchInput">
+            <span class="calendar-search-label">Cerca</span>
+            <input id="calendarSearchInput" type="search" placeholder="Appartamento, ospite o ID Beds24" autocomplete="off" />
+          </label>
+          <button id="toggleAllCitiesBtn" type="button" class="btn btn-ghost btn-small">Comprimi tutte le zone</button>
+        </div>
         <div id="errorState" class="state-card hidden"></div>
         <div id="loadingState" class="state-card hidden">
           <div class="spinner"></div>
@@ -257,7 +260,7 @@
 
         <footer class="modal-footer">
           <button type="button" class="btn btn-ghost" id="editCellCancel">Annulla</button>
-          <button type="submit" class="btn btn-primary" id="editCellSubmit">Salva su Beds24</button>
+          <button type="submit" class="btn btn-primary" id="editCellSubmit">Salva modifica</button>
         </footer>
       </form>
     </div>
@@ -370,7 +373,7 @@
   <div id="bookingFormModal" class="modal-overlay hidden" aria-hidden="true" role="dialog">
     <div class="modal-card booking-modal-card" role="document">
       <header class="modal-header">
-        <h2 id="bookingFormTitle">Nuova booking</h2>
+        <h2 id="bookingFormTitle">Nuova prenotazione</h2>
         <button type="button" class="modal-close" id="bookingFormClose" aria-label="Chiudi">×</button>
       </header>
       <form id="bookingFormForm" class="modal-body booking-modal-body">
@@ -450,7 +453,7 @@
 
         <footer class="modal-footer">
           <button type="button" class="btn btn-ghost" id="bookingFormCancel">Annulla</button>
-          <button type="submit" class="btn btn-primary" id="bookingFormSubmit">Crea booking</button>
+          <button type="submit" class="btn btn-primary" id="bookingFormSubmit">Crea prenotazione</button>
         </footer>
       </form>
     </div>
@@ -459,10 +462,10 @@
   <div id="dragSelectToolbar" class="drag-select-toolbar hidden">
     <span id="dragSelectCount">0 celle selezionate</span>
     <button type="button" class="btn btn-primary btn-small" id="dragSelectEdit">Modifica prezzi</button>
-    <button type="button" class="btn btn-secondary btn-small" id="dragSelectBooking">Crea booking</button>
+    <button type="button" class="btn btn-secondary btn-small" id="dragSelectBooking">Crea prenotazione</button>
     <button type="button" class="btn btn-ghost btn-small" id="dragSelectClear">Annulla</button>
   </div>
 
-  <script type="module" src="/js/calendario.js?v=20261120a"></script>
+  <script type="module" src="/js/calendario.js?v=20261219a"></script>
 </body>
 </html>
