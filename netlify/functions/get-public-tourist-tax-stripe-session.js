@@ -1,3 +1,5 @@
+const { createClient } = require('@supabase/supabase-js');
+const { syncVerifiedTouristTaxSession } = require('./_lib/public-tourist-tax-checkout-ledger');
 const {
   DEFAULT_CURRENCY,
   evaluateStripeCheckoutSession,
@@ -47,14 +49,25 @@ exports.handler = async (event) => {
     const session = await retrieveStripeCheckoutSession({
       secretKey: STRIPE_SECRET_KEY,
       sessionId,
+      expandPaymentIntent: true,
     });
     const verification = evaluateStripeCheckoutSession({
       session,
+      requireChargeDetails: true,
       expectedAmount,
       expectedCurrency,
       expectedApartmentRef: apartmentRef,
       expectedChannelHint: channelHint,
+      expectedCheckin: String(body.data_checkin || body.checkin || '').trim(),
+      expectedCheckout: String(body.data_checkout || body.checkout || '').trim(),
+      expectedEmail: String(body.email || '').trim().toLowerCase(),
     });
+
+    if (verification.matched) {
+      const supabase = createClient(process.env.SUPABASE_URL || 'https://tysxeikqbgebpfyblgeb.supabase.co',
+        process.env.SUPABASE_SERVICE_ROLE_KEY, {auth:{persistSession:false,autoRefreshToken:false}});
+      await syncVerifiedTouristTaxSession(supabase, session, verification);
+    }
 
     return respond(200, {
       ok: true,
@@ -76,6 +89,8 @@ exports.handler = async (event) => {
     });
   } catch (error) {
     console.error('get-public-tourist-tax-stripe-session error:', error);
+    if (error.code === 'PAYMENT_LEDGER_UNAVAILABLE') return respond(503, {ok:false, matched:false,
+      error:error.code, message:error.publicMessage});
     const statusCode = Number(error.statusCode || 500);
     return respond(
       statusCode,
@@ -94,7 +109,7 @@ exports.handler = async (event) => {
 function respond(statusCode, payload) {
   return {
     statusCode,
-    headers: CORS,
+    headers: { ...CORS, 'Cache-Control':'no-store' },
     body: JSON.stringify(payload),
   };
 }

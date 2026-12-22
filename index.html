@@ -169,6 +169,9 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
   .step-label{display:none;}
   .field input,.field select,.field textarea{font-size:16px;}
 }
+
+/* Keep the document stage closed until the server authorizes this stay. */
+body:not(.checkin-documents-authorized) [data-document-stage]{display:none!important;}
 </style>
 </head>
 <body>
@@ -208,10 +211,10 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
     <div class="card" id="touristTaxCard" style="display:none">
       <div class="card-header"><span class="card-title" data-t="touristTaxTitle">TASSA DI SOGGIORNO</span></div>
       <div class="card-body">
-        <div class="helper-note" data-t="touristTaxIntro">Prima di procedere con il check-in e con le istruzioni per accedere all'appartamento, devi effettuare il pagamento della tassa di soggiorno obbligatoria. Guarda la tua prenotazione su Booking: li potrai vedere quanto devi pagare. Puoi pagare con bonifico oppure con carta online tramite Stripe. Scegli qui sotto come preferisci procedere.</div>
+        <div class="helper-note" data-t="touristTaxIntro">Prima di procedere con il check-in e con le istruzioni per accedere all'appartamento, devi effettuare il pagamento della tassa di soggiorno obbligatoria. Guarda la tua prenotazione su Booking: li potrai vedere quanto devi pagare. Paga online con carta tramite Stripe; al ritorno potrai continuare con i documenti.</div>
         <div class="field" id="touristTaxAmountField" style="margin-top:14px">
           <label><span data-t="touristTaxAmountLabel">Importo tassa di soggiorno su Booking</span> <span class="req">*</span></label>
-          <input type="text" id="touristTaxAmount" inputmode="decimal" placeholder="12,00" oninput="handleTouristTaxAmountInput()">
+          <input type="text" id="touristTaxAmount" inputmode="decimal" placeholder="Da verificare" oninput="handleTouristTaxAmountInput()">
           <div class="helper-note" data-t="touristTaxAmountNote">Inserisci qui il totale da pagare, come indicato nella prenotazione Booking.</div>
         </div>
         <div class="field" id="touristTaxConfirmField">
@@ -226,15 +229,8 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
         <div class="field" id="touristTaxMethodField">
           <label><span data-t="touristTaxMethodLabel">Metodo di pagamento</span> <span class="req">*</span></label>
           <div class="role-choice-grid" id="touristTaxMethodOptions" style="margin-top:10px">
-            <label class="role-choice-option active" id="touristTaxMethodBankOption">
-              <input type="radio" name="touristTaxMethod" id="touristTaxMethodBank" value="bank_transfer" checked onchange="handleTouristTaxMethodChange()">
-              <span class="role-choice-copy">
-                <strong data-t="touristTaxMethodBankTransfer">Bonifico bancario</strong>
-                <span data-t="touristTaxMethodBankTransferHint">Carica la ricevuta o uno screenshot del pagamento.</span>
-              </span>
-            </label>
             <label class="role-choice-option" id="touristTaxMethodStripeOption">
-              <input type="radio" name="touristTaxMethod" id="touristTaxMethodStripe" value="stripe_checkout" onchange="handleTouristTaxMethodChange()">
+              <input type="radio" name="touristTaxMethod" id="touristTaxMethodStripe" value="stripe_checkout" checked onchange="handleTouristTaxMethodChange()">
               <span class="role-choice-copy">
                 <strong data-t="touristTaxMethodStripe">Carta online con Stripe</strong>
                 <span data-t="touristTaxMethodStripeHint">Paga con carta e torna qui automaticamente al termine.</span>
@@ -242,36 +238,8 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
             </label>
           </div>
         </div>
-        <div class="tourist-tax-panel" id="touristTaxBankPanel">
-          <div class="helper-note" data-t="touristTaxBankIntro">Se preferisci il bonifico, usa questi dati:</div>
-          <div class="review-box" style="margin-top:14px">
-            <div class="review-row">
-              <span class="review-key" data-t="touristTaxBeneficiaryLabel">INTESTATARIO</span>
-              <span class="review-val mono" id="touristTaxBeneficiaryValue">Impatto S.R.L.</span>
-            </div>
-            <div class="review-row">
-              <span class="review-key" data-t="touristTaxIbanLabel">IBAN</span>
-              <span class="review-val mono" id="touristTaxIbanValue">IT28 J 0709 06777 00100 1021 8743</span>
-            </div>
-            <div class="review-row">
-              <span class="review-key" data-t="touristTaxBicLabel">BIC/SWIFT</span>
-              <span class="review-val mono" id="touristTaxBicValue">CCRTIT2TMAL</span>
-            </div>
-          </div>
-          <div class="field" id="touristTaxField" style="margin-top:14px">
-            <label><span data-t="touristTaxUploadTitle">Prova del bonifico</span> <span class="req">*</span></label>
-            <div class="upload-optional">
-              <input type="file" id="touristTaxProofInput" accept=".pdf,image/*" multiple onchange="handleTouristTaxProofFiles(this.files)">
-              <div class="upload-icon">&#128196;</div>
-              <h3 data-t="touristTaxUploadTitle">Prova del bonifico</h3>
-              <p data-t="touristTaxUploadSub">PDF o screenshot del pagamento</p>
-            </div>
-            <div class="upload-list" id="touristTaxUploadList"></div>
-            <div class="upload-note" data-t="touristTaxUploadHint">Carica la ricevuta del bonifico o uno screenshot leggibile del pagamento.</div>
-          </div>
-        </div>
         <div class="tourist-tax-panel" id="touristTaxStripeField" style="display:none">
-          <div class="helper-note" data-t="touristTaxStripeIntro">In alternativa puoi pagare online con carta tramite Stripe. Dopo il pagamento torni qui e puoi continuare il check-in.</div>
+          <div class="helper-note" data-t="touristTaxStripeIntro">Paga online con carta tramite Stripe. Dopo il pagamento torni qui e puoi continuare il check-in.</div>
           <div class="document-flow-actions">
             <button class="btn-primary" type="button" id="touristTaxStripeBtn" onclick="startTouristTaxStripeCheckout()" data-t="touristTaxStripeCta">Paga con carta</button>
           </div>
@@ -307,12 +275,12 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-document-stage>
       <div class="card-header"><span class="card-title" data-t="residenzaLabel">PAESE DI RESIDENZA</span></div>
       <div class="card-body">
         <div class="field">
           <label><span data-t="paese">Paese</span> <span class="req">*</span></label>
-          <select id="paeseResidenza" onchange="onPaeseChange()">
+          <select id="paeseResidenza" onchange="handleResidenceCountryChange()">
             <option value="IT">Italia</option>
             <option value="DE">Germania</option>
             <option value="FR">Francia</option>
@@ -323,6 +291,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
             <option value="BE">Belgio</option>
             <option value="PL">Polonia</option>
             <option value="CZ">Rep. Ceca</option>
+            <option value="HU">Ungheria</option>
             <option value="RU">Russia</option>
             <option value="UA">Ucraina</option>
             <option value="GB">Regno Unito</option>
@@ -343,7 +312,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
     </div>
 
     <!-- PRIVATO -->
-    <div id="fields-privato">
+    <div id="fields-privato" data-document-stage>
       <div class="card">
         <div class="card-header"><span class="card-title" data-t="anagraficaLabel">DATI ANAGRAFICI</span></div>
         <div class="card-body">
@@ -369,7 +338,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
             <div class="field">
               <label><span data-t="guestDocumentsLabel">Documenti ospite</span></label>
               <div class="upload-optional" id="mainUploadArea">
-                <input type="file" id="mainFileInput" accept=".pdf,image/*" multiple onchange="handleGuestFiles(0, this.files)">
+                <input type="file" id="mainFileInput" disabled accept=".pdf,image/*" multiple onchange="handleGuestFiles(0, this.files)">
                 <div class="upload-icon">&#128196;</div>
                 <h3 data-t="uploadTitle">Aggiungi foto documento</h3>
                 <p data-t="uploadSub">Carta d'identita - Passaporto - Patente</p>
@@ -463,7 +432,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
           </div>
           <div class="field">
             <label><span data-t="issuePlaceLabel">Comune di rilascio documento</span> <span class="req">*</span></label>
-            <input type="text" id="luogoRilascioDocumento" placeholder="Pesaro" list="countryOptions" oninput="handleIssuePlaceInput()" onchange="handleIssuePlaceBlur()" autocomplete="country-name">
+            <input type="text" id="luogoRilascioDocumento" placeholder="Pesaro" oninput="handleIssuePlaceInput()" onchange="handleIssuePlaceBlur()" autocomplete="off" autocapitalize="words" spellcheck="false">
             <input type="hidden" id="luogoRilascioCodice">
             <div class="helper-note warn" id="luogoRilascioStatus" style="display:none"></div>
           </div>
@@ -476,6 +445,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
             <label><span data-t="cf">Codice fiscale</span> <span class="req" id="cfReq">*</span></label>
             <input type="text" id="cf" placeholder="RSSMRA80A01H501Z" oninput="markFilled(this);handleCfManualInput()" style="font-family:'DM Mono',monospace;letter-spacing:0.05em;text-transform:uppercase" autocomplete="off">
             <div class="cf-warning" id="cfWarning">&#9888; <span data-t="cfWarning">Il codice fiscale non sembra valido. Correggi o prosegui se sei sicuro.</span></div>
+            <div class="helper-note" id="cfHelperNote"></div>
           </div>
           <div id="additionalGuestsSection" style="display:none">
             <div class="helper-note" data-t="additionalGuestsTitle">Altri ospiti</div>
@@ -511,7 +481,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
 
     <datalist id="countryOptions"></datalist>
 
-    <div class="card">
+    <div class="card" data-document-stage>
       <div class="card-header"><span class="card-title" data-t="invoiceLabel">FATTURA</span></div>
       <div class="card-body">
         <div class="checkbox-row">
@@ -530,7 +500,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
               <input type="text" id="piva" placeholder="01234567890" maxlength="20" oninput="markFilled(this);handleVatInput()" style="font-family:'DM Mono',monospace;letter-spacing:0.04em">
               <div class="helper-note" data-t="vatHelper">Italia: controllo formale reale. UE con prefisso paese: controllo di formato base. Extra-UE: inserimento manuale, non bloccato da controlli automatici.</div>
             </div>
-            <div class="field">
+            <div class="field" id="sdiField">
               <label><span data-t="sdi">Codice SDI</span> <span class="req" id="sdiReq" style="display:none">*</span></label>
               <input type="text" id="sdi" placeholder="XXXXXXX" maxlength="7" oninput="markFilled(this)" style="font-family:'DM Mono',monospace;text-transform:uppercase">
             </div>
@@ -547,15 +517,19 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
       </div>
     </div>
 
-    <div class="privacy-block" id="privacyBlock">
+    <div class="privacy-block" id="privacyBlock" data-document-stage>
       <input type="checkbox" id="privacyCheck" onchange="onPrivacyChange()">
-      <label for="privacyCheck" id="privacyLabel" data-t="privacyLabel">Ho letto e compreso l'<a href="privacy-policy.html" target="_blank" rel="noopener">informativa sul trattamento dei dati personali</a> ai sensi dell'art. 13 GDPR. I miei dati saranno comunicati all'Autorità di Pubblica Sicurezza ai sensi dell'art. 109 TULPS.</label>
+      <label for="privacyCheck" id="privacyLabel" data-t="privacyLabel">Ho letto e compreso l'<a href='/privacy-policy' rel='noopener' target='_blank'>informativa sul trattamento dei dati personali</a> ai sensi dell'art. 13 GDPR. I miei dati saranno comunicati all'Autorità di Pubblica Sicurezza ai sensi dell'art. 109 TULPS.</label>
     </div>
-    <button class="btn-primary" onclick="goToStep2()" data-t="continua">Continua</button>
+    <div class="privacy-block" id="marketingConsentBlock" data-document-stage>
+      <input type="checkbox" id="marketingConsentCheck">
+      <label for="marketingConsentCheck" id="marketingConsentLabel" data-t="marketingConsentLabel">Acconsento a ricevere da Il Lupo Affitta / Impatto S.r.l. email promozionali, offerte e novità su soggiorni futuri (facoltativo; revocabile in qualsiasi momento).</label>
+    </div>
+    <button data-document-stage class="btn-primary" onclick="goToStep2()" data-t="continua">Continua</button>
   </div>
 
   <!-- STEP 2 -->
-  <div class="step-panel" id="panel2">
+  <div class="step-panel" id="panel2" data-document-stage>
     <div class="intro">
       <h2 data-t="title2">Conferma<br><em>i tuoi dati</em></h2>
       <p data-t="sub2">Controlla che tutto sia corretto.</p>
@@ -619,17 +593,17 @@ function isTouristTaxStripeEnabled(){
 }
 var PORTAL_BASE_URL = getPortalBaseUrl();
 var T={
-  it:{step1:'DATI',step2:'CONFERMA',title1:'I tuoi dati<br><em>check-in</em>',sub1:'Compila i campi per completare il check-in.',title2:'Conferma<br><em>i tuoi dati</em>',sub2:'Controlla che tutto sia corretto.',residenzaLabel:'PAESE DI RESIDENZA',paese:'Paese',countryNotice:'Per ospiti non residenti in Italia, codice fiscale e indirizzo non sono obbligatori.',anagraficaLabel:'DATI ANAGRAFICI',stayInfoLabel:'DATI SOGGIORNO',guestsCountLabel:'Numero ospiti',guestDocumentsLabel:'Documenti ospite principale',guestDocumentsLabelOther:'Documenti ospite',groupRoleAutoHint:'Scegli il ruolo del primo ospite quando viaggiate in piu persone.',invoiceLabel:'FATTURA',invoiceToggle:'Vuoi fattura?',invoiceNote:'Se sei una persona fisica, non serve compilare la sezione azienda: la fattura verra emessa automaticamente con i dati gia inseriti sopra e inviata alla tua email. Questa sezione serve solo se ti occorrono dati aziendali o un\'intestazione diversa.',nome:'Nome',cognome:'Cognome',email:'Email',telefono:'Telefono',birthDate:'Data di nascita',birthPlace:'Luogo di nascita',birthOriginLabel:'Luogo di nascita',birthOriginHint:'Seleziona dove e nato il guest principale per compilare i codici Alloggiati in modo corretto.',bornInItaly:'Nato in Italia',bornAbroad:"Nato all'estero",birthPlaceComune:'Comune di nascita',birthCountryLabel:'Stato/Paese di nascita',sexLabel:'Sesso',citizenshipLabel:'Cittadinanza',documentTypeLabel:'Tipo documento',documentTypeIdentity:"Carta d'identita",documentTypePassport:'Passaporto',documentTypeDrivingLicense:'Patente',documentNumberLabel:'Numero documento',issuePlaceLabel:'Luogo di rilascio documento',comuneChoiceLabel:'Seleziona il comune corretto',comuneChoiceHint:'Questo comune esiste in piu province. Seleziona l\'opzione corretta.',comuneChoicePlaceholder:'Seleziona provincia e comune',comuneNotFoundHint:'Comune non trovato nel dataset Alloggiati. Il testo resta salvato ma senza codice.',comuneMatchedHint:'Comune riconosciuto automaticamente:',comuneChoiceRequiredMsg:'Seleziona una delle opzioni proposte per usare il codice corretto.',dayLabel:'Giorno',monthLabel:'Mese',yearLabel:'Anno',travelersCount:'Numero persone che viaggiano',guestRole:'Ruolo nel gruppo/famiglia',additionalGuestsTitle:'Altri ospiti',guestLabel:'Ospite',guestSex:'Sesso',guestStateBirth:'Stato di nascita',role16:'Ospite singolo',role17:'Capofamiglia',role18:'Capogruppo',role19:'Familiare',role20:'Membro gruppo',role17Hint:'Usa questa opzione se viaggi con il tuo nucleo familiare.',role18Hint:'Usa questa opzione se viaggi con amici, colleghi o conoscenti.',cf:'Codice fiscale',cfWarning:'Il codice fiscale non sembra valido. Correggi o prosegui se sei sicuro.',indirizzoLabel:'INDIRIZZO DI RESIDENZA',indirizzo:'Indirizzo',citta:'Citta',cap:'CAP',prov:'Prov.',ragSoc:'Ragione sociale',piva:'Partita IVA',vatHelper:'Italia: controllo formale reale. UE con prefisso paese: controllo di formato base. Extra-UE: inserimento manuale, non bloccato da controlli automatici.',sdi:'Codice SDI',pecLabel:'PEC',indirizzoAzLabel:'Sede legale',checkin:'Check-in',checkout:'Check-out',riepilogoLabel:'RIEPILOGO',uploadTitle:'Carica documento o PDF',uploadSub:"Carta d'identita - Passaporto - Patente - PDF",uploadMultiHint:'Puoi caricare piu file per la stessa persona, anche fronte e retro. PDF inclusi.',documentFlowTitle:'DOCUMENTI E PORTALE',documentFlowNote:'Per aprire il portale dobbiamo prima ricevere i documenti di tutti gli ospiti.',documentEmergencyBtn:'Il caricamento dei documenti non funziona? Continua il check-in e inviali a Serena su WhatsApp',continua:'Continua',indietro:'Indietro',invia:'Invia dati',ocrLoading:'Caricamento...',ocrErr:'Autolettura temporaneamente non disponibile. Il documento e comunque allegato.',successTitle:'Dati ricevuti',successMsg:"I tuoi dati sono stati inviati correttamente.<br>Riceverai a breve una email con le istruzioni per il check-in.<br><br>Grazie per aver scelto Il Lupo Affitta.",successMsgEmergency:'Check-in ricevuto.<br>Invia subito i documenti a Serena su WhatsApp e poi apri il portale dal pulsante qui sotto.<br><br>Grazie per aver scelto Il Lupo Affitta.',errRequired:'Compila tutti i campi obbligatori',errDate:'Inserisci le date di soggiorno',errSending:'Errore di invio - riprova',errPrivacy:'Accetta l\'informativa privacy per continuare',privacyLabel:'Ho letto e compreso l\'<a href="privacy-policy.html" target="_blank" rel="noopener">informativa sul trattamento dei dati personali</a> ai sensi dell\'art. 13 GDPR. I miei dati saranno comunicati all\'Autorità di Pubblica Sicurezza ai sensi dell\'art. 109 TULPS.',NOME:'NOME',EMAIL:'EMAIL',TELEFONO:'TELEFONO',CF:'CODICE FISCALE',INDIRIZZO:'INDIRIZZO',CHECKIN:'CHECK-IN',CHECKOUT:'CHECK-OUT',PAESE:'PAESE',RAGIONE:'RAGIONE SOCIALE',PIVA:'PARTITA IVA',SDI:'SDI'},
-  en:{step1:'DATA',step2:'CONFIRM',title1:'Your<br><em>check-in</em>',sub1:'Fill in the fields to complete your check-in.',title2:'Confirm<br><em>your details</em>',sub2:'Make sure everything is correct.',residenzaLabel:'COUNTRY OF RESIDENCE',paese:'Country',countryNotice:'For guests not residing in Italy, tax code and address are not required.',anagraficaLabel:'PERSONAL DETAILS',stayInfoLabel:'STAY DETAILS',guestsCountLabel:'Guests count',guestDocumentsLabel:'Main guest documents',guestDocumentsLabelOther:'Guest documents',groupRoleAutoHint:'Choose the main guest role when more than one guest is staying.',invoiceLabel:'INVOICE',invoiceToggle:'Do you need an invoice?',nome:'First name',cognome:'Last name',email:'Email',telefono:'Phone',birthDate:'Date of birth',birthPlace:'Place of birth',birthOriginLabel:'Place of birth',birthOriginHint:'Choose whether the main guest was born in Italy or abroad to resolve Alloggiati codes correctly.',bornInItaly:'Born in Italy',bornAbroad:'Born abroad',birthPlaceComune:'Italian town of birth',birthCountryLabel:'Country of birth',sexLabel:'Sex',citizenshipLabel:'Citizenship',documentTypeLabel:'Document type',documentTypeIdentity:'ID card',documentTypePassport:'Passport',documentTypeDrivingLicense:'Driving licence',documentNumberLabel:'Document number',issuePlaceLabel:'Place of document issue',comuneChoiceLabel:'Select the correct town',comuneChoiceHint:'This town exists in more than one province. Select the correct option.',comuneChoicePlaceholder:'Select province and town',comuneNotFoundHint:'Town not found in the Alloggiati dataset. The text is kept but no code is saved.',comuneMatchedHint:'Town recognized automatically:',comuneChoiceRequiredMsg:'Select one of the proposed options to use the correct code.',dayLabel:'Day',monthLabel:'Month',yearLabel:'Year',travelersCount:'Number of travelers',guestRole:'Role in group',additionalGuestsTitle:'Other guests',guestLabel:'Guest',guestSex:'Sex',guestStateBirth:'Country of birth',role16:'Single guest',role17:'Head of household',role18:'Group leader',role19:'Family member',role20:'Group member',role17Hint:'Use this option if you are traveling with your household.',role18Hint:'Use this option if you are traveling with friends, colleagues or acquaintances.',cf:'Tax code',cfWarning:'The tax code does not appear valid. Please check or continue if sure.',indirizzoLabel:'HOME ADDRESS',indirizzo:'Address',citta:'City',cap:'Postal code',prov:'Prov.',ragSoc:'Company name',piva:'VAT number',sdi:'SDI code',pecLabel:'PEC email',indirizzoAzLabel:'Registered address',checkin:'Check-in',checkout:'Check-out',riepilogoLabel:'SUMMARY',uploadTitle:'Upload document or PDF',uploadSub:'ID card - Passport - Driving licence - PDF',uploadMultiHint:'You can upload multiple files for the same guest, including front and back. PDFs supported.',documentFlowTitle:'DOCUMENTS AND PORTAL',documentFlowNote:'We need the documents for every guest before opening the portal.',documentEmergencyBtn:'Documents not uploading? Continue check-in and send them to Serena on WhatsApp',continua:'Continue',indietro:'Back',invia:'Submit',ocrLoading:'Uploading...',ocrErr:'Auto-reading is temporarily unavailable. The document is still attached.',successTitle:'Data received',successMsg:"Your details have been submitted.<br>You will receive an email shortly with check-in instructions.<br><br>Thank you for choosing Il Lupo Affitta.",successMsgEmergency:'Check-in received.<br>Send the documents to Serena on WhatsApp, then open the portal with the button below.<br><br>Thank you for choosing Il Lupo Affitta.',errRequired:'Please fill in all required fields',errDate:'Please enter your stay dates',errSending:'Submission error - please try again',errPrivacy:'Please accept the privacy policy to continue',privacyLabel:'I have read and understood the <a href="privacy-policy.html" target="_blank" rel="noopener">privacy policy</a> (art. 13 GDPR). My personal data will be communicated to the Public Security Authority as required by Italian law.',NOME:'NAME',EMAIL:'EMAIL',TELEFONO:'PHONE',CF:'TAX CODE',INDIRIZZO:'ADDRESS',CHECKIN:'CHECK-IN',CHECKOUT:'CHECK-OUT',PAESE:'COUNTRY',RAGIONE:'COMPANY',PIVA:'VAT NUMBER',SDI:'SDI CODE'},
-  de:{step1:'DATEN',step2:'BESTATIGUNG',title1:'Ihr<br><em>Check-in</em>',sub1:'Bitte fullen Sie die Felder aus, um den Check-in abzuschliessen.',title2:'Angaben<br><em>bestatigen</em>',sub2:'Stellen Sie sicher, dass alles korrekt ist.',tipoLabel:'ART DES SUBJEKTS',privato:'Privatperson',privatoDesc:'Steuer-ID / Dok.',azienda:'Unternehmen',aziendaDesc:'B2B-Rechnung / USt-ID',residenzaLabel:'WOHNSITZLAND',paese:'Land',countryNotice:'Fur Gaste ausserhalb Italiens sind Steuernummer und Adresse nicht erforderlich.',anagraficaLabel:'PERSONLICHE DATEN',nome:'Vorname',cognome:'Nachname',email:'E-Mail',telefono:'Telefon',cf:'Steuernummer',cfWarning:'Die Steuernummer scheint ungultig. Prufen Sie sie oder fahren Sie fort.',indirizzoLabel:'HEIMATADRESSE',indirizzo:'Adresse',citta:'Stadt',cap:'PLZ',prov:'Prov.',aziendaLabel:'UNTERNEHMENSDATEN',ragSoc:'Firmenname',piva:'USt-ID',sdi:'SDI-Code',pecLabel:'PEC',indirizzoAzLabel:'Geschaftssitz',soggiornoLabel:'AUFENTHALT',checkin:'Check-in',checkout:'Check-out',riepilogoLabel:'ZUSAMMENFASSUNG',fotoLabel:'DOKUMENTFOTO',uploadTitle:'Dokumentfoto hinzufugen',uploadSub:'Personalausweis - Reisepass - Fuhrerschein',continua:'Weiter',indietro:'Zuruck',invia:'Absenden',ocrLoading:'Wird hochgeladen...',ocrOk:'Dokument angehangt',ocrErr:'Fehler beim Hochladen',successTitle:'Daten erhalten',successMsg:'Ihre Angaben wurden ubermittelt.<br>Sie erhalten eine E-Mail mit Check-in-Anweisungen.<br><br>Vielen Dank.',errRequired:'Bitte alle Pflichtfelder ausfullen',errDate:'Bitte Aufenthaltsdaten eingeben',errSending:'Ubermittlungsfehler - erneut versuchen',errPrivacy:'Bitte akzeptieren Sie die Datenschutzerklarung um fortzufahren',privacyLabel:'Ich habe die <a href="privacy-policy.html" target="_blank" rel="noopener">Datenschutzerklarung</a> (Art. 13 DSGVO) gelesen. Meine Daten werden gemaß dem italienischen TULPS an die Behorden ubermittelt.',NOME:'NAME',EMAIL:'E-MAIL',TELEFONO:'TELEFON',CF:'STEUERNUMMER',INDIRIZZO:'ADRESSE',CHECKIN:'CHECK-IN',CHECKOUT:'CHECK-OUT',PAESE:'LAND',RAGIONE:'FIRMA',PIVA:'UST-ID',SDI:'SDI-CODE'},
-  fr:{step1:'DONNEES',step2:'CONFIRMATION',title1:'Votre<br><em>check-in</em>',sub1:'Remplissez les champs pour finaliser votre check-in.',title2:'Confirmez<br><em>vos donnees</em>',sub2:'Assurez-vous que tout est correct.',tipoLabel:'TYPE DE SUJET',privato:'Particulier',privatoDesc:'Code fiscal / doc.',azienda:'Entreprise',aziendaDesc:'Facture B2B / TVA',residenzaLabel:'PAYS DE RESIDENCE',paese:'Pays',countryNotice:"Pour les clients ne residant pas en Italie, le code fiscal et l'adresse ne sont pas obligatoires.",anagraficaLabel:'DONNEES PERSONNELLES',nome:'Prenom',cognome:'Nom',email:'Email',telefono:'Telephone',cf:'Code fiscal',cfWarning:'Le code fiscal ne semble pas valide. Verifiez ou continuez.',indirizzoLabel:'ADRESSE DE RESIDENCE',indirizzo:'Adresse',citta:'Ville',cap:'Code postal',prov:'Prov.',aziendaLabel:"DONNEES D'ENTREPRISE",ragSoc:'Raison sociale',piva:'Numero TVA',sdi:'Code SDI',pecLabel:'PEC',indirizzoAzLabel:'Siege social',soggiornoLabel:'SEJOUR',checkin:'Arrivee',checkout:'Depart',riepilogoLabel:'RECAPITULATIF',fotoLabel:'PHOTO DU DOCUMENT',uploadTitle:'Ajouter photo document',uploadSub:"Carte d'identite - Passeport - Permis",continua:'Continuer',indietro:'Retour',invia:'Envoyer',ocrLoading:'Chargement...',ocrOk:'Document joint',ocrErr:'Erreur de chargement',successTitle:'Donnees recues',successMsg:'Vos donnees ont ete soumises.<br>Vous recevrez un email avec les instructions.<br><br>Merci.',errRequired:'Veuillez remplir tous les champs obligatoires',errDate:'Veuillez saisir les dates',errSending:"Erreur d'envoi - reessayez",errPrivacy:'Veuillez accepter la politique de confidentialite pour continuer',privacyLabel:"J'ai lu et compris la <a href=\"privacy-policy.html\" target=\"_blank\" rel=\"noopener\">politique de confidentialite</a> (art. 13 RGPD). Mes donnees seront communiquees aux autorites de securite publique conformement a la loi italienne.",NOME:'PRENOM / NOM',EMAIL:'EMAIL',TELEFONO:'TELEPHONE',CF:'CODE FISCAL',INDIRIZZO:'ADRESSE',CHECKIN:'ARRIVEE',CHECKOUT:'DEPART',PAESE:'PAYS',RAGIONE:'RAISON SOCIALE',PIVA:'TVA',SDI:'CODE SDI'},
-  es:{step1:'DATOS',step2:'CONFIRMACION',title1:'Su<br><em>check-in</em>',sub1:'Complete los campos para finalizar su check-in.',title2:'Confirme<br><em>sus datos</em>',sub2:'Asegurese de que todo sea correcto.',tipoLabel:'TIPO DE SUJETO',privato:'Particular',privatoDesc:'NIF / documento',azienda:'Empresa',aziendaDesc:'Factura B2B / IVA',residenzaLabel:'PAIS DE RESIDENCIA',paese:'Pais',countryNotice:'Para huespedes no residentes en Italia, el codigo fiscal y la direccion no son obligatorios.',anagraficaLabel:'DATOS PERSONALES',nome:'Nombre',cognome:'Apellido',email:'Email',telefono:'Telefono',cf:'Codigo fiscal',cfWarning:'El codigo fiscal no parece valido. Verifique o continue.',indirizzoLabel:'DIRECCION DE RESIDENCIA',indirizzo:'Direccion',citta:'Ciudad',cap:'Codigo postal',prov:'Prov.',aziendaLabel:'DATOS DE EMPRESA',ragSoc:'Razon social',piva:'Numero IVA',sdi:'Codigo SDI',pecLabel:'PEC',indirizzoAzLabel:'Domicilio social',soggiornoLabel:'ESTANCIA',checkin:'Llegada',checkout:'Salida',riepilogoLabel:'RESUMEN',fotoLabel:'FOTO DEL DOCUMENTO',uploadTitle:'Anadir foto documento',uploadSub:'DNI - Pasaporte - Carne de conducir',continua:'Continuar',indietro:'Atras',invia:'Enviar',ocrLoading:'Cargando...',ocrOk:'Documento adjunto',ocrErr:'Error al cargar',successTitle:'Datos recibidos',successMsg:'Sus datos han sido enviados.<br>Recibira un email con las instrucciones.<br><br>Gracias.',errRequired:'Complete todos los campos obligatorios',errDate:'Introduzca las fechas de estancia',errSending:'Error de envio - intentelo de nuevo',errPrivacy:'Por favor acepte la politica de privacidad para continuar',privacyLabel:'He leido y comprendido la <a href="privacy-policy.html" target="_blank" rel="noopener">politica de privacidad</a> (art. 13 RGPD). Mis datos seran comunicados a la Autoridad de Seguridad Publica segun la ley italiana.',NOME:'NOMBRE',EMAIL:'EMAIL',TELEFONO:'TELEFONO',CF:'CODIGO FISCAL',INDIRIZZO:'DIRECCION',CHECKIN:'LLEGADA',CHECKOUT:'SALIDA',PAESE:'PAIS',RAGIONE:'RAZON SOCIAL',PIVA:'IVA',SDI:'SDI'},
-  ru:{step1:'DANNYE',step2:'PODTVERZHDENIE',title1:'Vash<br><em>chek-in</em>',sub1:'Zapolnite polya dlya zaversheniya registratsii.',title2:'Podtverdite<br><em>dannye</em>',sub2:'Ubedites, chto vse verno.',tipoLabel:'TIP SUBEKTA',privato:'Fizlitso',privatoDesc:'INN / dokument',azienda:'Yurlitso',aziendaDesc:'B2B schet / NDS',residenzaLabel:'STRANA PROZHIVANIYA',paese:'Strana',countryNotice:'Dlya gostey ne iz Italii nalogovyy kod i adres ne obyazatelny.',anagraficaLabel:'LICHNYE DANNYE',nome:'Imya',cognome:'Familiya',email:'Email',telefono:'Telefon',cf:'Nalogovyy kod',cfWarning:'Nalogovyy kod kazhetsya nedeystvitelnym. Proverte ili prodolzhite.',indirizzoLabel:'ADRES PROZHIVANIYA',indirizzo:'Adres',citta:'Gorod',cap:'Indeks',prov:'Provinciya',aziendaLabel:'DANNYE KOMPANII',ragSoc:'Nazvanie',piva:'NDS nomer',sdi:'Kod SDI',pecLabel:'PEC',indirizzoAzLabel:'Yur. adres',soggiornoLabel:'PROZHIVANIE',checkin:'Vselenie',checkout:'Vyselenie',riepilogoLabel:'SVODNAYA',fotoLabel:'FOTO DOKUMENTA',uploadTitle:'Dobavit foto dokumenta',uploadSub:'Pasport - Udostoverenie lichnosti',continua:'Dalee',indietro:'Nazad',invia:'Otpravit',ocrLoading:'Zagruzka...',ocrOk:'Dokument prikreplyon',ocrErr:'Oshibka zagruzki',successTitle:'Dannye polucheny',successMsg:'Vashi dannye uspeshno otpravleny.<br>Skoro vy poluchite email s instruktsiyami.<br><br>Spasibo.',errRequired:'Zapolnite vse obyazatelnye polya',errDate:'Vvedite daty prozhivaniya',errSending:'Oshibka otpravki - povtorite',errPrivacy:'Pozhaluysta, primite politiku konfidentsialnosti dlya prodolzheniya',privacyLabel:'Ya oznakomilsya s <a href="privacy-policy.html" target="_blank" rel="noopener">politikoy konfidentsialnosti</a> (st. 13 GDPR). Moi dannye budut peredany organam publichnoy bezopasnosti v sootvetstvii s zakonodatelstvom Italii.',NOME:'IMYA / FAMILIYA',EMAIL:'EMAIL',TELEFONO:'TELEFON',CF:'NAL. KOD',INDIRIZZO:'ADRES',CHECKIN:'VSELENIE',CHECKOUT:'VYSELENIE',PAESE:'STRANA',RAGIONE:'KOMPANIYA',PIVA:'NDS',SDI:'KOD SDI'}
+  it:{step1:'DATI',step2:'CONFERMA',title1:'I tuoi dati<br><em>check-in</em>',sub1:'Compila i campi per completare il check-in.',title2:'Conferma<br><em>i tuoi dati</em>',sub2:'Controlla che tutto sia corretto.',residenzaLabel:'PAESE DI RESIDENZA',paese:'Paese',countryNotice:'Per ospiti non residenti in Italia, codice fiscale e indirizzo non sono obbligatori.',anagraficaLabel:'DATI ANAGRAFICI',stayInfoLabel:'DATI SOGGIORNO',guestsCountLabel:'Numero ospiti',guestDocumentsLabel:'Documenti ospite principale',guestDocumentsLabelOther:'Documenti ospite',groupRoleAutoHint:'Scegli il ruolo del primo ospite quando viaggiate in piu persone.',invoiceLabel:'FATTURA',invoiceToggle:'Vuoi fattura?',invoiceNote:'Se sei una persona fisica, non serve compilare la sezione azienda: la fattura verra emessa automaticamente con i dati gia inseriti sopra e inviata alla tua email. Questa sezione serve solo se ti occorrono dati aziendali o un\'intestazione diversa.',nome:'Nome',cognome:'Cognome',email:'Email',telefono:'Telefono',birthDate:'Data di nascita',birthPlace:'Luogo di nascita',birthOriginLabel:'Luogo di nascita',birthOriginHint:'Seleziona dove e nato il guest principale per compilare i codici Alloggiati in modo corretto.',bornInItaly:'Nato in Italia',bornAbroad:"Nato all'estero",birthPlaceComune:'Comune di nascita',birthCountryLabel:'Stato/Paese di nascita',sexLabel:'Sesso',citizenshipLabel:'Cittadinanza',documentTypeLabel:'Tipo documento',documentTypeIdentity:"Carta d'identita",documentTypePassport:'Passaporto',documentTypeDrivingLicense:'Patente',documentNumberLabel:'Numero documento',issuePlaceLabel:'Luogo di rilascio documento',comuneChoiceLabel:'Seleziona il comune corretto',comuneChoiceHint:'Questo comune esiste in piu province. Seleziona l\'opzione corretta.',comuneChoicePlaceholder:'Seleziona provincia e comune',comuneNotFoundHint:'Comune non trovato nel dataset Alloggiati. Il testo resta salvato ma senza codice.',comuneMatchedHint:'Comune riconosciuto automaticamente:',comuneChoiceRequiredMsg:'Seleziona una delle opzioni proposte per usare il codice corretto.',dayLabel:'Giorno',monthLabel:'Mese',yearLabel:'Anno',travelersCount:'Numero persone che viaggiano',guestRole:'Ruolo nel gruppo/famiglia',additionalGuestsTitle:'Altri ospiti',guestLabel:'Ospite',guestSex:'Sesso',guestStateBirth:'Stato di nascita',role16:'Ospite singolo',role17:'Capofamiglia',role18:'Capogruppo',role19:'Familiare',role20:'Membro gruppo',role17Hint:'Usa questa opzione se viaggi con il tuo nucleo familiare.',role18Hint:'Usa questa opzione se viaggi con amici, colleghi o conoscenti.',cf:'Codice fiscale',cfWarning:'Il codice fiscale non sembra valido. Correggi o prosegui se sei sicuro.',indirizzoLabel:'INDIRIZZO DI RESIDENZA',indirizzo:'Indirizzo',citta:'Citta',cap:'CAP',prov:'Prov.',ragSoc:'Ragione sociale',piva:'Partita IVA',vatHelper:'Italia: controllo formale reale. UE con prefisso paese: controllo di formato base. Extra-UE: inserimento manuale, non bloccato da controlli automatici.',sdi:'Codice SDI',pecLabel:'PEC',indirizzoAzLabel:'Sede legale',checkin:'Check-in',checkout:'Check-out',riepilogoLabel:'RIEPILOGO',uploadTitle:'Carica documento o PDF',uploadSub:"Carta d'identita - Passaporto - Patente - PDF",uploadMultiHint:'Puoi caricare piu file per la stessa persona, anche fronte e retro. PDF inclusi.',documentFlowTitle:'DOCUMENTI E PORTALE',documentFlowNote:'Per aprire il portale dobbiamo prima ricevere i documenti di tutti gli ospiti.',documentEmergencyBtn:'Il caricamento dei documenti non funziona? Continua il check-in e inviali a Serena su WhatsApp',continua:'Continua',indietro:'Indietro',invia:'Invia dati',ocrLoading:'Caricamento...',ocrErr:'Autolettura temporaneamente non disponibile. Il documento e comunque allegato.',successTitle:'Dati ricevuti',successMsg:"I tuoi dati sono stati inviati correttamente.<br>Riceverai a breve una email con le istruzioni per il check-in.<br><br>Grazie per aver scelto Il Lupo Affitta.",successMsgEmergency:'Check-in ricevuto.<br>Invia subito i documenti a Serena su WhatsApp e poi apri il portale dal pulsante qui sotto.<br><br>Grazie per aver scelto Il Lupo Affitta.',errRequired:'Compila tutti i campi obbligatori',errDate:'Inserisci le date di soggiorno',errSending:'Errore di invio - riprova',errPrivacy:'Accetta l\'informativa privacy per continuare',privacyLabel:'Ho letto e compreso l\'<a href="privacy-policy.html" target="_blank" rel="noopener">informativa sul trattamento dei dati personali</a> ai sensi dell\'art. 13 GDPR. I miei dati saranno comunicati all\'Autorità di Pubblica Sicurezza ai sensi dell\'art. 109 TULPS.',marketingConsentLabel:'Acconsento a ricevere da Il Lupo Affitta / Impatto S.r.l. email promozionali, offerte e novità su soggiorni futuri (facoltativo; revocabile in qualsiasi momento).',NOME:'NOME',EMAIL:'EMAIL',TELEFONO:'TELEFONO',CF:'CODICE FISCALE',INDIRIZZO:'INDIRIZZO',CHECKIN:'CHECK-IN',CHECKOUT:'CHECK-OUT',PAESE:'PAESE',RAGIONE:'RAGIONE SOCIALE',PIVA:'PARTITA IVA',SDI:'SDI'},
+  en:{step1:'DATA',step2:'CONFIRM',title1:'Your<br><em>check-in</em>',sub1:'Fill in the fields to complete your check-in.',title2:'Confirm<br><em>your details</em>',sub2:'Make sure everything is correct.',residenzaLabel:'COUNTRY OF RESIDENCE',paese:'Country',countryNotice:'For guests not residing in Italy, tax code and address are not required.',anagraficaLabel:'PERSONAL DETAILS',stayInfoLabel:'STAY DETAILS',guestsCountLabel:'Guests count',guestDocumentsLabel:'Main guest documents',guestDocumentsLabelOther:'Guest documents',groupRoleAutoHint:'Choose the main guest role when more than one guest is staying.',invoiceLabel:'INVOICE',invoiceToggle:'Do you need an invoice?',nome:'First name',cognome:'Last name',email:'Email',telefono:'Phone',birthDate:'Date of birth',birthPlace:'Place of birth',birthOriginLabel:'Place of birth',birthOriginHint:'Choose whether the main guest was born in Italy or abroad to resolve Alloggiati codes correctly.',bornInItaly:'Born in Italy',bornAbroad:'Born abroad',birthPlaceComune:'Italian town of birth',birthCountryLabel:'Country of birth',sexLabel:'Sex',citizenshipLabel:'Citizenship',documentTypeLabel:'Document type',documentTypeIdentity:'ID card',documentTypePassport:'Passport',documentTypeDrivingLicense:'Driving licence',documentNumberLabel:'Document number',issuePlaceLabel:'Place of document issue',comuneChoiceLabel:'Select the correct town',comuneChoiceHint:'This town exists in more than one province. Select the correct option.',comuneChoicePlaceholder:'Select province and town',comuneNotFoundHint:'Town not found in the Alloggiati dataset. The text is kept but no code is saved.',comuneMatchedHint:'Town recognized automatically:',comuneChoiceRequiredMsg:'Select one of the proposed options to use the correct code.',dayLabel:'Day',monthLabel:'Month',yearLabel:'Year',travelersCount:'Number of travelers',guestRole:'Role in group',additionalGuestsTitle:'Other guests',guestLabel:'Guest',guestSex:'Sex',guestStateBirth:'Country of birth',role16:'Single guest',role17:'Head of household',role18:'Group leader',role19:'Family member',role20:'Group member',role17Hint:'Use this option if you are traveling with your household.',role18Hint:'Use this option if you are traveling with friends, colleagues or acquaintances.',cf:'Tax code',cfWarning:'The tax code does not appear valid. Please check or continue if sure.',indirizzoLabel:'HOME ADDRESS',indirizzo:'Address',citta:'City',cap:'Postal code',prov:'Prov.',ragSoc:'Company name',piva:'VAT number',sdi:'SDI code',pecLabel:'PEC email',indirizzoAzLabel:'Registered address',checkin:'Check-in',checkout:'Check-out',riepilogoLabel:'SUMMARY',uploadTitle:'Upload document or PDF',uploadSub:'ID card - Passport - Driving licence - PDF',uploadMultiHint:'You can upload multiple files for the same guest, including front and back. PDFs supported.',documentFlowTitle:'DOCUMENTS AND PORTAL',documentFlowNote:'We need the documents for every guest before opening the portal.',documentEmergencyBtn:'Documents not uploading? Continue check-in and send them to Serena on WhatsApp',continua:'Continue',indietro:'Back',invia:'Submit',ocrLoading:'Uploading...',ocrErr:'Auto-reading is temporarily unavailable. The document is still attached.',successTitle:'Data received',successMsg:"Your details have been submitted.<br>You will receive an email shortly with check-in instructions.<br><br>Thank you for choosing Il Lupo Affitta.",successMsgEmergency:'Check-in received.<br>Send the documents to Serena on WhatsApp, then open the portal with the button below.<br><br>Thank you for choosing Il Lupo Affitta.',errRequired:'Please fill in all required fields',errDate:'Please enter your stay dates',errSending:'Submission error - please try again',errPrivacy:'Please accept the privacy policy to continue',privacyLabel:'I have read and understood the <a href="privacy-policy.html" target="_blank" rel="noopener">privacy policy</a> (art. 13 GDPR). My personal data will be communicated to the Public Security Authority as required by Italian law.',marketingConsentLabel:'I consent to receive promotional emails, offers and news about future stays from Il Lupo Affitta / Impatto S.r.l. (optional; can be withdrawn at any time).',NOME:'NAME',EMAIL:'EMAIL',TELEFONO:'PHONE',CF:'TAX CODE',INDIRIZZO:'ADDRESS',CHECKIN:'CHECK-IN',CHECKOUT:'CHECK-OUT',PAESE:'COUNTRY',RAGIONE:'COMPANY',PIVA:'VAT NUMBER',SDI:'SDI CODE'},
+  de:{step1:'DATEN',step2:'BESTATIGUNG',title1:'Ihr<br><em>Check-in</em>',sub1:'Bitte fullen Sie die Felder aus, um den Check-in abzuschliessen.',title2:'Angaben<br><em>bestatigen</em>',sub2:'Stellen Sie sicher, dass alles korrekt ist.',tipoLabel:'ART DES SUBJEKTS',privato:'Privatperson',privatoDesc:'Steuer-ID / Dok.',azienda:'Unternehmen',aziendaDesc:'B2B-Rechnung / USt-ID',residenzaLabel:'WOHNSITZLAND',paese:'Land',countryNotice:'Fur Gaste ausserhalb Italiens sind Steuernummer und Adresse nicht erforderlich.',anagraficaLabel:'PERSONLICHE DATEN',nome:'Vorname',cognome:'Nachname',email:'E-Mail',telefono:'Telefon',cf:'Steuernummer',cfWarning:'Die Steuernummer scheint ungultig. Prufen Sie sie oder fahren Sie fort.',indirizzoLabel:'HEIMATADRESSE',indirizzo:'Adresse',citta:'Stadt',cap:'PLZ',prov:'Prov.',aziendaLabel:'UNTERNEHMENSDATEN',ragSoc:'Firmenname',piva:'USt-ID',sdi:'SDI-Code',pecLabel:'PEC',indirizzoAzLabel:'Geschaftssitz',soggiornoLabel:'AUFENTHALT',checkin:'Check-in',checkout:'Check-out',riepilogoLabel:'ZUSAMMENFASSUNG',fotoLabel:'DOKUMENTFOTO',uploadTitle:'Dokumentfoto hinzufugen',uploadSub:'Personalausweis - Reisepass - Fuhrerschein',continua:'Weiter',indietro:'Zuruck',invia:'Absenden',ocrLoading:'Wird hochgeladen...',ocrOk:'Dokument angehangt',ocrErr:'Fehler beim Hochladen',successTitle:'Daten erhalten',successMsg:'Ihre Angaben wurden ubermittelt.<br>Sie erhalten eine E-Mail mit Check-in-Anweisungen.<br><br>Vielen Dank.',errRequired:'Bitte alle Pflichtfelder ausfullen',errDate:'Bitte Aufenthaltsdaten eingeben',errSending:'Ubermittlungsfehler - erneut versuchen',errPrivacy:'Bitte akzeptieren Sie die Datenschutzerklarung um fortzufahren',privacyLabel:'Ich habe die <a href="privacy-policy.html" target="_blank" rel="noopener">Datenschutzerklarung</a> (Art. 13 DSGVO) gelesen. Meine Daten werden gemaß dem italienischen TULPS an die Behorden ubermittelt.',marketingConsentLabel:'Ich stimme dem Erhalt von Werbe-E-Mails, Angeboten und Neuigkeiten zu zukünftigen Aufenthalten von Il Lupo Affitta / Impatto S.r.l. zu (freiwillig; jederzeit widerrufbar).',NOME:'NAME',EMAIL:'E-MAIL',TELEFONO:'TELEFON',CF:'STEUERNUMMER',INDIRIZZO:'ADRESSE',CHECKIN:'CHECK-IN',CHECKOUT:'CHECK-OUT',PAESE:'LAND',RAGIONE:'FIRMA',PIVA:'UST-ID',SDI:'SDI-CODE'},
+  fr:{step1:'DONNEES',step2:'CONFIRMATION',title1:'Votre<br><em>check-in</em>',sub1:'Remplissez les champs pour finaliser votre check-in.',title2:'Confirmez<br><em>vos donnees</em>',sub2:'Assurez-vous que tout est correct.',tipoLabel:'TYPE DE SUJET',privato:'Particulier',privatoDesc:'Code fiscal / doc.',azienda:'Entreprise',aziendaDesc:'Facture B2B / TVA',residenzaLabel:'PAYS DE RESIDENCE',paese:'Pays',countryNotice:"Pour les clients ne residant pas en Italie, le code fiscal et l'adresse ne sont pas obligatoires.",anagraficaLabel:'DONNEES PERSONNELLES',nome:'Prenom',cognome:'Nom',email:'Email',telefono:'Telephone',cf:'Code fiscal',cfWarning:'Le code fiscal ne semble pas valide. Verifiez ou continuez.',indirizzoLabel:'ADRESSE DE RESIDENCE',indirizzo:'Adresse',citta:'Ville',cap:'Code postal',prov:'Prov.',aziendaLabel:"DONNEES D'ENTREPRISE",ragSoc:'Raison sociale',piva:'Numero TVA',sdi:'Code SDI',pecLabel:'PEC',indirizzoAzLabel:'Siege social',soggiornoLabel:'SEJOUR',checkin:'Arrivee',checkout:'Depart',riepilogoLabel:'RECAPITULATIF',fotoLabel:'PHOTO DU DOCUMENT',uploadTitle:'Ajouter photo document',uploadSub:"Carte d'identite - Passeport - Permis",continua:'Continuer',indietro:'Retour',invia:'Envoyer',ocrLoading:'Chargement...',ocrOk:'Document joint',ocrErr:'Erreur de chargement',successTitle:'Donnees recues',successMsg:'Vos donnees ont ete soumises.<br>Vous recevrez un email avec les instructions.<br><br>Merci.',errRequired:'Veuillez remplir tous les champs obligatoires',errDate:'Veuillez saisir les dates',errSending:"Erreur d'envoi - reessayez",errPrivacy:'Veuillez accepter la politique de confidentialite pour continuer',privacyLabel:"J'ai lu et compris la <a href=\"privacy-policy.html\" target=\"_blank\" rel=\"noopener\">politique de confidentialite</a> (art. 13 RGPD). Mes donnees seront communiquees aux autorites de securite publique conformement a la loi italienne.",marketingConsentLabel:"J'accepte de recevoir des e-mails promotionnels, offres et actualités sur de futurs séjours de la part d'Il Lupo Affitta / Impatto S.r.l. (facultatif ; révocable à tout moment).",NOME:'PRENOM / NOM',EMAIL:'EMAIL',TELEFONO:'TELEPHONE',CF:'CODE FISCAL',INDIRIZZO:'ADRESSE',CHECKIN:'ARRIVEE',CHECKOUT:'DEPART',PAESE:'PAYS',RAGIONE:'RAISON SOCIALE',PIVA:'TVA',SDI:'CODE SDI'},
+  es:{step1:'DATOS',step2:'CONFIRMACION',title1:'Su<br><em>check-in</em>',sub1:'Complete los campos para finalizar su check-in.',title2:'Confirme<br><em>sus datos</em>',sub2:'Asegurese de que todo sea correcto.',tipoLabel:'TIPO DE SUJETO',privato:'Particular',privatoDesc:'NIF / documento',azienda:'Empresa',aziendaDesc:'Factura B2B / IVA',residenzaLabel:'PAIS DE RESIDENCIA',paese:'Pais',countryNotice:'Para huespedes no residentes en Italia, el codigo fiscal y la direccion no son obligatorios.',anagraficaLabel:'DATOS PERSONALES',nome:'Nombre',cognome:'Apellido',email:'Email',telefono:'Telefono',cf:'Codigo fiscal',cfWarning:'El codigo fiscal no parece valido. Verifique o continue.',indirizzoLabel:'DIRECCION DE RESIDENCIA',indirizzo:'Direccion',citta:'Ciudad',cap:'Codigo postal',prov:'Prov.',aziendaLabel:'DATOS DE EMPRESA',ragSoc:'Razon social',piva:'Numero IVA',sdi:'Codigo SDI',pecLabel:'PEC',indirizzoAzLabel:'Domicilio social',soggiornoLabel:'ESTANCIA',checkin:'Llegada',checkout:'Salida',riepilogoLabel:'RESUMEN',fotoLabel:'FOTO DEL DOCUMENTO',uploadTitle:'Anadir foto documento',uploadSub:'DNI - Pasaporte - Carne de conducir',continua:'Continuar',indietro:'Atras',invia:'Enviar',ocrLoading:'Cargando...',ocrOk:'Documento adjunto',ocrErr:'Error al cargar',successTitle:'Datos recibidos',successMsg:'Sus datos han sido enviados.<br>Recibira un email con las instrucciones.<br><br>Gracias.',errRequired:'Complete todos los campos obligatorios',errDate:'Introduzca las fechas de estancia',errSending:'Error de envio - intentelo de nuevo',errPrivacy:'Por favor acepte la politica de privacidad para continuar',privacyLabel:'He leido y comprendido la <a href="privacy-policy.html" target="_blank" rel="noopener">politica de privacidad</a> (art. 13 RGPD). Mis datos seran comunicados a la Autoridad de Seguridad Publica segun la ley italiana.',marketingConsentLabel:'Acepto recibir correos promocionales, ofertas y novedades sobre futuras estancias de Il Lupo Affitta / Impatto S.r.l. (opcional; revocable en cualquier momento).',NOME:'NOMBRE',EMAIL:'EMAIL',TELEFONO:'TELEFONO',CF:'CODIGO FISCAL',INDIRIZZO:'DIRECCION',CHECKIN:'LLEGADA',CHECKOUT:'SALIDA',PAESE:'PAIS',RAGIONE:'RAZON SOCIAL',PIVA:'IVA',SDI:'SDI'},
+  ru:{step1:'DANNYE',step2:'PODTVERZHDENIE',title1:'Vash<br><em>chek-in</em>',sub1:'Zapolnite polya dlya zaversheniya registratsii.',title2:'Podtverdite<br><em>dannye</em>',sub2:'Ubedites, chto vse verno.',tipoLabel:'TIP SUBEKTA',privato:'Fizlitso',privatoDesc:'INN / dokument',azienda:'Yurlitso',aziendaDesc:'B2B schet / NDS',residenzaLabel:'STRANA PROZHIVANIYA',paese:'Strana',countryNotice:'Dlya gostey ne iz Italii nalogovyy kod i adres ne obyazatelny.',anagraficaLabel:'LICHNYE DANNYE',nome:'Imya',cognome:'Familiya',email:'Email',telefono:'Telefon',cf:'Nalogovyy kod',cfWarning:'Nalogovyy kod kazhetsya nedeystvitelnym. Proverte ili prodolzhite.',indirizzoLabel:'ADRES PROZHIVANIYA',indirizzo:'Adres',citta:'Gorod',cap:'Indeks',prov:'Provinciya',aziendaLabel:'DANNYE KOMPANII',ragSoc:'Nazvanie',piva:'NDS nomer',sdi:'Kod SDI',pecLabel:'PEC',indirizzoAzLabel:'Yur. adres',soggiornoLabel:'PROZHIVANIE',checkin:'Vselenie',checkout:'Vyselenie',riepilogoLabel:'SVODNAYA',fotoLabel:'FOTO DOKUMENTA',uploadTitle:'Dobavit foto dokumenta',uploadSub:'Pasport - Udostoverenie lichnosti',continua:'Dalee',indietro:'Nazad',invia:'Otpravit',ocrLoading:'Zagruzka...',ocrOk:'Dokument prikreplyon',ocrErr:'Oshibka zagruzki',successTitle:'Dannye polucheny',successMsg:'Vashi dannye uspeshno otpravleny.<br>Skoro vy poluchite email s instruktsiyami.<br><br>Spasibo.',errRequired:'Zapolnite vse obyazatelnye polya',errDate:'Vvedite daty prozhivaniya',errSending:'Oshibka otpravki - povtorite',errPrivacy:'Pozhaluysta, primite politiku konfidentsialnosti dlya prodolzheniya',privacyLabel:'Ya oznakomilsya s <a href="privacy-policy.html" target="_blank" rel="noopener">politikoy konfidentsialnosti</a> (st. 13 GDPR). Moi dannye budut peredany organam publichnoy bezopasnosti v sootvetstvii s zakonodatelstvom Italii.',marketingConsentLabel:'Ya soglasen poluchat reklamnye pisma, predlozheniya i novosti o budushchikh poezdkakh ot Il Lupo Affitta / Impatto S.r.l. (neobyazatelno; mozhno otozvat v lyuboy moment).',NOME:'IMYA / FAMILIYA',EMAIL:'EMAIL',TELEFONO:'TELEFON',CF:'NAL. KOD',INDIRIZZO:'ADRES',CHECKIN:'VSELENIE',CHECKOUT:'VYSELENIE',PAESE:'STRANA',RAGIONE:'KOMPANIYA',PIVA:'NDS',SDI:'KOD SDI'}
 };
 
 Object.assign(T.it,{
   touristTaxTitle:'TASSA DI SOGGIORNO',
-  touristTaxIntro:'Prima di procedere con il check-in e con le istruzioni per accedere all appartamento, devi effettuare il pagamento della tassa di soggiorno obbligatoria. Guarda la tua prenotazione su Booking: li potrai vedere quanto devi pagare. Puoi pagare con bonifico oppure con carta online tramite Stripe. Scegli qui sotto come preferisci procedere.',
+  touristTaxIntro:'Prima di procedere con il check-in e con le istruzioni per accedere all appartamento, devi effettuare il pagamento della tassa di soggiorno obbligatoria. Guarda la tua prenotazione su Booking: li potrai vedere quanto devi pagare. Paga online con carta tramite Stripe; al ritorno potrai continuare con i documenti.',
   touristTaxBeneficiaryLabel:'INTESTATARIO',
   touristTaxIbanLabel:'IBAN',
   touristTaxBicLabel:'BIC/SWIFT',
@@ -645,7 +619,7 @@ Object.assign(T.it,{
   touristTaxUploadTitle:'Prova del bonifico',
   touristTaxUploadSub:'PDF o screenshot del pagamento',
   touristTaxUploadHint:'Carica la ricevuta del bonifico o uno screenshot leggibile del pagamento.',
-  touristTaxStripeIntro:'In alternativa puoi pagare online con carta tramite Stripe. Dopo il pagamento torni qui e puoi continuare il check-in.',
+  touristTaxStripeIntro:'Paga online con carta tramite Stripe. Dopo il pagamento torni qui e puoi continuare il check-in.',
   touristTaxStripeCta:'Paga con carta',
   touristTaxStripeHint:'Si apre la pagina protetta di Stripe e, a pagamento completato, torni automaticamente qui.',
   touristTaxStripePaidCta:'Pagamento Stripe verificato',
@@ -654,7 +628,7 @@ Object.assign(T.it,{
 });
 Object.assign(T.en,{
   touristTaxTitle:'TOURIST TAX',
-  touristTaxIntro:'Before completing the check-in and receiving the apartment access instructions, you must pay the mandatory tourist tax. Check Booking to see the exact amount due. You can pay by bank transfer or by card online with Stripe, then choose below how you want to proceed.',
+  touristTaxIntro:'Before completing the check-in and receiving the apartment access instructions, you must pay the mandatory tourist tax. Check Booking to see the exact amount due. Pay online by card with Stripe, then return here to continue with identity documents.',
   touristTaxBeneficiaryLabel:'BENEFICIARY',
   touristTaxIbanLabel:'IBAN',
   touristTaxBicLabel:'BIC/SWIFT',
@@ -670,7 +644,7 @@ Object.assign(T.en,{
   touristTaxUploadTitle:'Bank transfer proof',
   touristTaxUploadSub:'PDF or payment screenshot',
   touristTaxUploadHint:'Upload the transfer receipt or a clear screenshot of the payment.',
-  touristTaxStripeIntro:'Alternatively, you can pay online by card via Stripe. After payment, you will return here and can continue the check-in.',
+  touristTaxStripeIntro:'Pay online by card via Stripe. After payment, you will return here and can continue the check-in.',
   touristTaxStripeCta:'Pay by card',
   touristTaxStripeHint:'A secure Stripe page opens and, once payment is complete, you return here automatically.',
   touristTaxStripePaidCta:'Stripe payment verified',
@@ -679,8 +653,8 @@ Object.assign(T.en,{
 });
 
 var MESSAGES={
-  it:{sending:'Invio in corso...',retryingSubmit:'Riprovo invio...',recoveringSubmit:'Verifico il salvataggio...',submissionRecovered:'Check-in recuperato correttamente dopo un problema di rete.',portalCta:'Entra nel tuo portale',portalAfterEmergencyCta:'Apri il portale',invalidEmail:'Email non valida',invalidPhone:'Telefono non valido',invalidCap:'CAP non valido',invalidVat:'Partita IVA non valida',invalidSdi:'Codice SDI non valido',invalidCheckout:'Il check-out deve essere dopo il check-in',invalidApartment:'Link non valido: appartamento mancante',ocrOkClean:'Dati letti dal documento',ocrMultiOk:'Documenti analizzati',ocrNoData:'Documento allegato, ma non sono riuscito a leggere automaticamente i dati.',ocrNoDataHeic:'Documento allegato, ma non sono riuscito a leggere automaticamente i dati da questa foto iPhone. Se serve, compila i campi a mano.',ocrFilesAttached:'Documento allegato. Le foto provano l autolettura automatica; i PDF restano allegati senza compilazione automatica.',ocrErrHeic:'Non sono riuscito a convertire automaticamente questa foto iPhone. Il documento e comunque allegato.',ocrSlowAttached:'Documento allegato. L autolettura sta impiegando troppo tempo: puoi continuare.',documentsReady:'Documenti completi: dopo l invio si aprira il portale.',documentsEmergency:'Percorso di emergenza attivo: completa il check-in, invia i documenti a Serena su WhatsApp e poi apri il portale.',documentsEmergencyActivated:'Percorso di emergenza attivato. Invia i documenti a Serena su WhatsApp e poi completa l invio.',documentsEmergencyPreparing:'Attivo il percorso di emergenza...',documentsEmergencyRetry:'Non sono riuscito ad attivare il percorso di emergenza. Riprova tra pochi secondi.',documentsTooLargeAutoEmergency:'I documenti caricati sono troppo pesanti per l invio diretto dal portale. Completa il check-in e inviali a Serena su WhatsApp.',documentsWhatsappCta:'Invia i documenti a Serena su WhatsApp',issuePlaceCountryHint:'Paese estero rilevato: il codice verra risolto automaticamente al salvataggio.',touristTaxVerifyPreparing:'Verifico la ricevuta del bonifico...',touristTaxVerifySuccess:'Ricevuta verificata: puoi continuare.',touristTaxStripePreparing:'Apro Stripe...',touristTaxStripeVerifyPreparing:'Verifico il pagamento Stripe...',touristTaxStripeVerifySuccess:'Pagamento Stripe verificato: puoi continuare.',touristTaxStripeCancelled:'Pagamento Stripe annullato. Puoi riprovare o usare il bonifico.'},
-  en:{sending:'Sending...',retryingSubmit:'Retrying submission...',recoveringSubmit:'Checking whether your check-in was saved...',submissionRecovered:'Check-in recovered successfully after a network issue.',portalCta:'Open your portal',portalAfterEmergencyCta:'Open the portal',invalidEmail:'Invalid email',invalidPhone:'Invalid phone number',invalidCap:'Invalid postal code',invalidVat:'Invalid VAT number',invalidSdi:'Invalid SDI code',invalidCheckout:'Check-out must be after check-in',invalidApartment:'Invalid link: missing apartment',ocrOkClean:'Data read from the document',ocrMultiOk:'Documents analyzed',ocrNoData:'Document attached, but I could not read the data automatically.',ocrNoDataHeic:'Document attached, but I could not read the data automatically from this iPhone photo. You can still fill the fields manually.',ocrFilesAttached:'Document attached. Photos try automatic reading; PDFs stay attached without auto-fill.',ocrErrHeic:'I could not automatically convert this iPhone photo. The document is still attached.',ocrSlowAttached:'Document attached. Auto-reading is taking too long: you can continue.',documentsReady:'Documents complete: the portal will open after you submit the check-in.',documentsEmergency:'Emergency flow enabled: finish the check-in, send the documents to Serena on WhatsApp, then open the portal.',documentsEmergencyActivated:'Emergency flow enabled. Send the documents to Serena on WhatsApp, then finish the submission.',documentsEmergencyPreparing:'Enabling the emergency flow...',documentsEmergencyRetry:'Unable to enable the emergency flow right now. Please try again in a few seconds.',documentsTooLargeAutoEmergency:'The uploaded documents are too large for direct portal upload. Finish the check-in and send them to Serena on WhatsApp.',documentsWhatsappCta:'Send the documents to Serena on WhatsApp',issuePlaceCountryHint:'Foreign issuing country detected: the code will be resolved automatically on submit.',touristTaxVerifyPreparing:'Checking the bank transfer proof...',touristTaxVerifySuccess:'Payment proof verified: you can continue.',touristTaxStripePreparing:'Opening Stripe...',touristTaxStripeVerifyPreparing:'Verifying the Stripe payment...',touristTaxStripeVerifySuccess:'Stripe payment verified: you can continue.',touristTaxStripeCancelled:'Stripe payment was cancelled. You can try again or use the bank transfer.'},
+  it:{sending:'Invio in corso...',retryingSubmit:'Riprovo invio...',recoveringSubmit:'Verifico il salvataggio...',submissionRecovered:'Check-in recuperato correttamente dopo un problema di rete.',portalCta:'Entra nel tuo portale',portalAfterEmergencyCta:'Apri il portale',invalidEmail:'Email non valida',invalidPhone:'Telefono non valido',invalidCap:'CAP non valido',invalidVat:'Partita IVA non valida',invalidSdi:'Codice SDI non valido',invalidCheckout:'Il check-out deve essere dopo il check-in',invalidApartment:'Link non valido: appartamento mancante',ocrOkClean:'Dati letti dal documento',ocrMultiOk:'Documenti analizzati',ocrNoData:'Documento allegato, ma non sono riuscito a leggere automaticamente i dati.',ocrNoDataHeic:'Documento allegato, ma non sono riuscito a leggere automaticamente i dati da questa foto iPhone. Se serve, compila i campi a mano.',ocrFilesAttached:'Documento allegato. Le foto provano l autolettura automatica; i PDF restano allegati senza compilazione automatica.',ocrErrHeic:'Non sono riuscito a convertire automaticamente questa foto iPhone. Il documento e comunque allegato.',ocrSlowAttached:'Documento allegato. L autolettura sta impiegando troppo tempo: puoi continuare.',documentsReady:'Documenti completi: dopo l invio si aprira il portale.',documentsRestoredDraft:'Documenti ripristinati su questo dispositivo. Puoi continuare da dove eri rimasta.',documentsEmergency:'Percorso di emergenza attivo: completa il check-in, invia i documenti a Serena su WhatsApp e poi apri il portale.',documentsEmergencyActivated:'Percorso di emergenza attivato. Invia i documenti a Serena su WhatsApp e poi completa l invio.',documentsEmergencyPreparing:'Attivo il percorso di emergenza...',documentsEmergencyRetry:'Non sono riuscito ad attivare il percorso di emergenza. Riprova tra pochi secondi.',documentsEmergencyPending:'Percorso di emergenza attivo. Se serve, riprovero il token quando invii il check-in.',documentsTooLargeAutoEmergency:'I documenti caricati sono troppo pesanti per l invio diretto dal portale. Completa il check-in e inviali a Serena su WhatsApp.',documentsUploadTimeout:'Il caricamento dei documenti sta impiegando troppo tempo. Riprova con una connessione migliore oppure inviali a Serena su WhatsApp.',documentsWhatsappCta:'Invia i documenti a Serena su WhatsApp',issuePlaceCountryHint:'Paese estero rilevato: il codice verra risolto automaticamente al salvataggio.',touristTaxVerifyPreparing:'Verifico la ricevuta del bonifico...',touristTaxVerifySuccess:'Ricevuta verificata: puoi continuare.',touristTaxStripePreparing:'Apro Stripe...',touristTaxStripeVerifyPreparing:'Verifico il pagamento Stripe...',touristTaxStripeVerifySuccess:'Pagamento Stripe verificato: puoi continuare.',touristTaxStripeCancelled:'Pagamento Stripe annullato. Puoi riprovare con carta o contattare l’assistenza.'},
+  en:{sending:'Sending...',retryingSubmit:'Retrying submission...',recoveringSubmit:'Checking whether your check-in was saved...',submissionRecovered:'Check-in recovered successfully after a network issue.',portalCta:'Open your portal',portalAfterEmergencyCta:'Open the portal',invalidEmail:'Invalid email',invalidPhone:'Invalid phone number',invalidCap:'Invalid postal code',invalidVat:'Invalid VAT number',invalidSdi:'Invalid SDI code',invalidCheckout:'Check-out must be after check-in',invalidApartment:'Invalid link: missing apartment',ocrOkClean:'Data read from the document',ocrMultiOk:'Documents analyzed',ocrNoData:'Document attached, but I could not read the data automatically.',ocrNoDataHeic:'Document attached, but I could not read the data automatically from this iPhone photo. You can still fill the fields manually.',ocrFilesAttached:'Document attached. Photos try automatic reading; PDFs stay attached without auto-fill.',ocrErrHeic:'I could not automatically convert this iPhone photo. The document is still attached.',ocrSlowAttached:'Document attached. Auto-reading is taking too long: you can continue.',documentsReady:'Documents complete: the portal will open after you submit the check-in.',documentsRestoredDraft:'Documents restored on this device. You can continue where you left off.',documentsEmergency:'Emergency flow enabled: finish the check-in, send the documents to Serena on WhatsApp, then open the portal.',documentsEmergencyActivated:'Emergency flow enabled. Send the documents to Serena on WhatsApp, then finish the submission.',documentsEmergencyPreparing:'Enabling the emergency flow...',documentsEmergencyRetry:'Unable to enable the emergency flow right now. Please try again in a few seconds.',documentsEmergencyPending:'Emergency flow is still active. If needed, the token will be retried when you submit the check-in.',documentsTooLargeAutoEmergency:'The uploaded documents are too large for direct portal upload. Finish the check-in and send them to Serena on WhatsApp.',documentsUploadTimeout:'The document upload is taking too long. Try again on a better connection or send them to Serena on WhatsApp.',documentsWhatsappCta:'Send the documents to Serena on WhatsApp',issuePlaceCountryHint:'Foreign issuing country detected: the code will be resolved automatically on submit.',touristTaxVerifyPreparing:'Checking the bank transfer proof...',touristTaxVerifySuccess:'Payment proof verified: you can continue.',touristTaxStripePreparing:'Opening Stripe...',touristTaxStripeVerifyPreparing:'Verifying the Stripe payment...',touristTaxStripeVerifySuccess:'Stripe payment verified: you can continue.',touristTaxStripeCancelled:'Stripe payment was cancelled. Try again by card or contact support.'},
 };
 
 var lang='it',currentStep=1,isItalian=true;
@@ -692,54 +666,88 @@ var TOURIST_TAX_BANK_TRANSFER_METHOD='bank_transfer';
 var TOURIST_TAX_STRIPE_METHOD='stripe_checkout';
 var TOURIST_TAX_STRIPE_ENABLED=isTouristTaxStripeEnabled();
 var TOURIST_TAX_PAYMENT_DETAILS={
-  beneficiary:'Impatto S.R.L.',
-  iban:'IT28 J 0709 06777 00100 1021 8743',
+  beneficiary:'IMPATTO S.R.L.',
+  iban:'IT53A0709013300010010218743',
   bic:'CCRTIT2TMAL',
   currency:'EUR'
 };
 var touristTaxVerificationState={matched:false,result:null};
 var touristTaxVerificationResults={bank_transfer:null,stripe_checkout:null};
 var touristTaxStripeCheckoutRequestInFlight=null;
+var checkinAccessBlocked=false;
 var submitRequestInFlight=false;
-var directDocumentUploadState={cacheKey:'',uploadBatchToken:'',documents:[]};
+var directDocumentUploadState={cacheKey:'',uploadBatchToken:'',uploadBatchExpiresAt:'',documents:[]};
+var CHECKIN_STRIPE_DRAFT_STORAGE_KEY_PREFIX='public_checkin_stripe_draft::';
+var CHECKIN_STRIPE_DRAFT_MAX_AGE_MS=12*60*60*1000;
+var CHECKIN_DOCUMENT_DRAFT_STORAGE_KEY_PREFIX='public_checkin_document_draft::';
+var CHECKIN_DOCUMENT_DRAFT_DB_NAME='public-checkin-document-drafts';
+var CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME='drafts';
+var CHECKIN_DOCUMENT_DRAFT_MAX_AGE_MS=12*60*60*1000;
+var checkinDocumentDraftDbPromise=null;
 var documentEmergencyBypass=false;
 var documentEmergencyToken='';
 var documentEmergencyTokenBinding='';
 var documentEmergencyTokenExpiresAt='';
 var documentEmergencyRequestInFlight=null;
 var activeOCRTarget={scope:'main',index:0};
-var SUPPORT_WHATSAPP='393501258030';
+var SUPPORT_WHATSAPP='393667318318';
 var MAX_GUEST_DOCUMENT_SIZE_BYTES=20*1024*1024;
 var MAX_GUEST_DOCUMENTS_PER_GUEST=8;
 var MAX_GUEST_SUBMIT_UPLOAD_BYTES=4*1024*1024;
 var OCR_REQUEST_TIMEOUT_MS=Number(window.__CHECKIN_OCR_TIMEOUT_MS||8000);
 if(!Number.isFinite(OCR_REQUEST_TIMEOUT_MS)||OCR_REQUEST_TIMEOUT_MS<1)OCR_REQUEST_TIMEOUT_MS=8000;
+var CHECKIN_PREP_REQUEST_TIMEOUT_MS=normalizeAsyncTimeoutMs(window.__CHECKIN_PREP_REQUEST_TIMEOUT_MS,15000);
+var CHECKIN_DIRECT_UPLOAD_TIMEOUT_MS=normalizeAsyncTimeoutMs(window.__CHECKIN_DIRECT_UPLOAD_TIMEOUT_MS,45000);
+var CHECKIN_SUBMIT_REQUEST_TIMEOUT_MS=normalizeAsyncTimeoutMs(window.__CHECKIN_SUBMIT_REQUEST_TIMEOUT_MS,45000);
+var CHECKIN_RECOVER_REQUEST_TIMEOUT_MS=normalizeAsyncTimeoutMs(window.__CHECKIN_RECOVER_REQUEST_TIMEOUT_MS,12000);
+var CHECKIN_EMERGENCY_REQUEST_TIMEOUT_MS=normalizeAsyncTimeoutMs(window.__CHECKIN_EMERGENCY_REQUEST_TIMEOUT_MS,15000);
+var CHECKIN_LOOKUP_COMUNI_TIMEOUT_MS=normalizeAsyncTimeoutMs(window.__CHECKIN_LOOKUP_COMUNI_TIMEOUT_MS,12000);
+var CHECKIN_TOURIST_TAX_VERIFY_TIMEOUT_MS=normalizeAsyncTimeoutMs(window.__CHECKIN_TOURIST_TAX_VERIFY_TIMEOUT_MS,20000);
+var CHECKIN_TOURIST_TAX_STRIPE_TIMEOUT_MS=normalizeAsyncTimeoutMs(window.__CHECKIN_TOURIST_TAX_STRIPE_TIMEOUT_MS,20000);
 var RETRYABLE_SUBMIT_STATUS_CODES=[408,425,429,500,502,503,504];
 var GUEST_ALLOWED_DOCUMENT_MIME_TYPES=['application/pdf','image/gif','image/heic','image/heif','image/jpeg','image/jpg','image/png','image/webp'];
 var GUEST_ALLOWED_DOCUMENT_EXTENSIONS=['.gif','.heic','.heif','.jpeg','.jpg','.pdf','.png','.webp'];
 var comuneLookupCache={},comuneLookupTimers={birth:null,issue:null,residence_city:null};
 var cfAutofillState={manual:false,lastGenerated:''};
 var capAutofillState={manual:false,lastCap:'',lastProvince:''};
-var COUNTRY_LOCALE_BY_LANG={it:'it',en:'en',de:'de',fr:'fr',es:'es',ru:'ru'};
+var residenceCountrySelectionState={manual:false,lastAutoCode:''};
+var renderedGuestCount=1;
+var COUNTRY_LOCALE_BY_LANG={it:'it',en:'en',de:'de',fr:'fr',es:'es',ru:'ru',ar:'ar'};
 var COUNTRY_SELECT_LABELS={
-  OTHER:{it:'Altro',en:'Other',de:'Andere',fr:'Autre',es:'Otro',ru:'Другое'}
+  OTHER:{it:'Altro',en:'Other',de:'Andere',fr:'Autre',es:'Otro',ru:'Другое',ar:'أخرى'}
 };
 var COUNTRY_ALPHA3_ALIASES={
+  AUT:'AUSTRIA',
+  AUS:'AUSTRALIA',
+  UAE:'EMIRATI ARABI UNITI',
   ALB:'ALBANIA',
+  ARE:'EMIRATI ARABI UNITI',
   BEL:'BELGIO',
   CHE:'SVIZZERA',
   CHN:'CINA',
   DEU:'GERMANIA',
+  DZA:'ALGERIA',
+  EGY:'EGITTO',
   ESP:'SPAGNA',
   FRA:'FRANCIA',
   GBR:'REGNO UNITO',
   IRL:'IRLANDA',
+  JOR:'GIORDANIA',
+  KWT:'KUWAIT',
+  LBN:'LIBANO',
   MAR:'MAROCCO',
   NLD:'PAESI BASSI',
+  OMN:'OMAN',
+  PSE:'PALESTINA',
+  QAT:'QATAR',
   ROU:'ROMANIA',
   RUS:'FEDERAZIONE RUSSA',
+  SAU:'ARABIA SAUDITA',
+  SYR:'SIRIA',
+  TUN:'TUNISIA',
   UKR:'UCRAINA',
-  USA:"STATI UNITI D'AMERICA"
+  USA:"STATI UNITI D'AMERICA",
+  YEM:'YEMEN'
 };
 var COUNTRY_ALIASES={
   italy:'ITALIA',
@@ -829,7 +837,77 @@ var COUNTRY_ALIASES={
   ucraini:'UCRAINA',
   chinese:'CINA',
   cinese:'CINA',
-  cinesi:'CINA'
+  cinesi:'CINA',
+  'saudi arabia':'ARABIA SAUDITA',
+  'kingdom of saudi arabia':'ARABIA SAUDITA',
+  'المملكة العربية السعودية':'ARABIA SAUDITA',
+  'السعودية':'ARABIA SAUDITA',
+  uae:'EMIRATI ARABI UNITI',
+  'united arab emirates':'EMIRATI ARABI UNITI',
+  'the united arab emirates':'EMIRATI ARABI UNITI',
+  'الإمارات العربية المتحدة':'EMIRATI ARABI UNITI',
+  'الامارات العربية المتحدة':'EMIRATI ARABI UNITI',
+  'الإمارات':'EMIRATI ARABI UNITI',
+  'الامارات':'EMIRATI ARABI UNITI',
+  egypt:'EGITTO',
+  'arab republic of egypt':'EGITTO',
+  'جمهورية مصر العربية':'EGITTO',
+  'مصر':'EGITTO',
+  jordan:'GIORDANIA',
+  'hashemite kingdom of jordan':'GIORDANIA',
+  'المملكة الأردنية الهاشمية':'GIORDANIA',
+  'المملكة الاردنية الهاشمية':'GIORDANIA',
+  'الأردن':'GIORDANIA',
+  'الاردن':'GIORDANIA',
+  syria:'SIRIA',
+  'syrian arab republic':'SIRIA',
+  'الجمهورية العربية السورية':'SIRIA',
+  'سوريا':'SIRIA',
+  'سورية':'SIRIA',
+  lebanon:'LIBANO',
+  'lebanese republic':'LIBANO',
+  'الجمهورية اللبنانية':'LIBANO',
+  'لبنان':'LIBANO',
+  iraq:'IRAQ',
+  'republic of iraq':'IRAQ',
+  'جمهورية العراق':'IRAQ',
+  'العراق':'IRAQ',
+  qatar:'QATAR',
+  'state of qatar':'QATAR',
+  'دولة قطر':'QATAR',
+  'قطر':'QATAR',
+  kuwait:'KUWAIT',
+  'state of kuwait':'KUWAIT',
+  'دولة الكويت':'KUWAIT',
+  'الكويت':'KUWAIT',
+  oman:'OMAN',
+  'sultanate of oman':'OMAN',
+  'سلطنة عمان':'OMAN',
+  'عمان':'OMAN',
+  bahrain:'BAHREIN',
+  'kingdom of bahrain':'BAHREIN',
+  'مملكة البحرين':'BAHREIN',
+  'البحرين':'BAHREIN',
+  tunisia:'TUNISIA',
+  'republic of tunisia':'TUNISIA',
+  'الجمهورية التونسية':'TUNISIA',
+  'تونس':'TUNISIA',
+  algeria:'ALGERIA',
+  "people's democratic republic of algeria":'ALGERIA',
+  'الجمهورية الجزائرية الديمقراطية الشعبية':'ALGERIA',
+  'الجزائر':'ALGERIA',
+  yemen:'YEMEN',
+  'republic of yemen':'YEMEN',
+  'الجمهورية اليمنية':'YEMEN',
+  'اليمن':'YEMEN',
+  palestine:'PALESTINA',
+  'state of palestine':'PALESTINA',
+  'دولة فلسطين':'PALESTINA',
+  'فلسطين':'PALESTINA',
+  morocco:'MAROCCO',
+  'kingdom of morocco':'MAROCCO',
+  'المملكة المغربية':'MAROCCO',
+  'المغرب':'MAROCCO'
 };
 var COUNTRY_CANONICAL_CODE_OVERRIDES={
   "stati uniti damerica":'US',
@@ -887,7 +965,8 @@ function getFirstQueryParam(params,keys){
 var legacyPortalToken=getFirstQueryParam(initialParams,['token','portale_token']);
 var legacyAptRef=getFirstQueryParam(initialParams,['apt','aptId','apartment_ref','apartment_id','key']);
 var bookingSourceHint=normalizePublicSourceChannel(getFirstQueryParam(initialParams,['src','source','channel']));
-if(legacyPortalToken){
+var initialMode=String(initialParams.get('mode')||'').trim().toLowerCase();
+if(legacyPortalToken && initialMode!=='checkin'){
   var legacyPortalUrl=new URL('/portale.html',window.location.origin);
   initialParams.forEach(function(value,key){ legacyPortalUrl.searchParams.set(key,value); });
   window.location.replace(legacyPortalUrl.toString());
@@ -896,16 +975,184 @@ var aptRef=getFirstQueryParam(initialParams,['apt','aptId','apartment_ref','apar
 function t(k){return(T[lang]&&T[lang][k]!==undefined)?T[lang][k]:(T.it[k]||k);}
 function msg(k){return(MESSAGES[lang]&&MESSAGES[lang][k]!==undefined)?MESSAGES[lang][k]:(MESSAGES.it[k]||k);}
 function normalizeUpperNoSpaces(value){return String(value||'').replace(/\s+/g,'').trim().toUpperCase();}
+function isTechnicalPublicErrorMessage(message){
+  var normalized=normalizeValue(message).toLowerCase();
+  if(!normalized)return true;
+  return normalized==='failed to fetch'
+    || normalized==='fetch failed'
+    || normalized==='load failed'
+    || normalized==='network connection lost'
+    || normalized==='network request failed'
+    || normalized.indexOf('failed to fetch')>=0
+    || normalized.indexOf('networkerror')===0
+    || normalized.indexOf('unexpected token <')>=0
+    || normalized.indexOf('<!doctype')>=0
+    || normalized.indexOf('<html')>=0;
+}
+function getPublicAsyncErrorMessage(error,fallbackMessage){
+  var fallback=normalizeValue(fallbackMessage)||t('errSending');
+  if(!error)return fallback;
+  var message=normalizeValue(error.publicMessage||error.message||'');
+  if(!message)return fallback;
+  return isTechnicalPublicErrorMessage(message)?fallback:message;
+}
+function normalizeAsyncTimeoutMs(rawValue,fallbackMs){
+  var parsed=Number(rawValue);
+  return Number.isFinite(parsed)&&parsed>0?parsed:fallbackMs;
+}
+function createPublicTimeoutError(message,code){
+  var publicMessage=normalizeValue(message)||t('errSending');
+  var error=new Error(publicMessage);
+  error.code=code||'request_timeout';
+  error.publicMessage=publicMessage;
+  return error;
+}
+async function fetchWithPublicTimeout(input,init,timeoutMs,timeoutMessage,timeoutCode){
+  var requestOptions=Object.assign({},init||{});
+  var controller=typeof AbortController==='function'?new AbortController():null;
+  var timeoutId=null;
+  var didTimeout=false;
+  var upstreamSignal=requestOptions.signal||null;
+  var cleanupAbortForwarder=null;
+  if(controller){
+    if(upstreamSignal&&typeof upstreamSignal.addEventListener==='function'){
+      if(upstreamSignal.aborted)controller.abort();
+      else{
+        var forwardAbort=function(){ controller.abort(); };
+        upstreamSignal.addEventListener('abort',forwardAbort,{once:true});
+        cleanupAbortForwarder=function(){
+          upstreamSignal.removeEventListener('abort',forwardAbort);
+        };
+      }
+    }
+    requestOptions.signal=controller.signal;
+    if(Number.isFinite(timeoutMs)&&timeoutMs>0){
+      timeoutId=setTimeout(function(){
+        didTimeout=true;
+        controller.abort();
+      },timeoutMs);
+    }
+  }
+  try{
+    var response=await fetch(input,requestOptions);
+    var responseBody=await response.arrayBuffer();
+    return new Response(responseBody.byteLength?responseBody:null,{status:response.status,statusText:response.statusText,headers:response.headers});
+  }catch(error){
+    if(didTimeout)throw createPublicTimeoutError(timeoutMessage,timeoutCode);
+    throw error;
+  }finally{
+    if(timeoutId)clearTimeout(timeoutId);
+    if(cleanupAbortForwarder)cleanupAbortForwarder();
+  }
+}
+function getCheckinDocumentUploadProgressMessage(current,total){
+  var safeCurrent=Math.max(1,Number(current)||1);
+  var safeTotal=Math.max(safeCurrent,Number(total)||safeCurrent);
+  if(lang==='en'){
+    return safeTotal>1
+      ? 'Uploading documents ('+safeCurrent+'/'+safeTotal+')...'
+      : 'Uploading document...';
+  }
+  return safeTotal>1
+    ? 'Carico i documenti ('+safeCurrent+'/'+safeTotal+')...'
+    : 'Carico il documento...';
+}
+function normalizeDirectDocumentUploadError(error){
+  if(error&&error.fieldId)return error;
+  var message=normalizeValue(error&&((error.publicMessage||error.message)||''));
+  if(!error || error.code==='document_upload_timeout' || isTechnicalPublicErrorMessage(message)){
+    return createCheckinStripeDraftError(msg('documentsUploadTimeout'),'documentFlowField');
+  }
+  return error;
+}
 function normalizePublicSourceChannel(value){
   var normalized=String(value||'').trim().toLowerCase();
-  return normalized.indexOf('booking')>=0?'booking':'';
+  if(normalized.indexOf('booking')>=0)return 'booking';
+  if(normalized.indexOf('airbnb')>=0)return 'airbnb';
+  return '';
+}
+function updatePublicSourceChannelQueryParam(value){
+  var url=new URL(window.location.href);
+  var normalized=normalizePublicSourceChannel(value);
+  if(normalized)url.searchParams.set('src',normalized);
+  else url.searchParams.delete('src');
+  window.history.replaceState({},document.title,url.pathname+(url.search||'')+(url.hash||''));
+}
+function setPublicSourceChannelHint(value,options){
+  var normalized=normalizePublicSourceChannel(value);
+  if(normalized===bookingSourceHint)return;
+  bookingSourceHint=normalized;
+  if(!options || options.persistUrl!==false){
+    updatePublicSourceChannelQueryParam(normalized);
+  }
+  updateBookingTouristTaxUi();
+  updateSubmitButtonLockState();
+  if(normalized==='booking'){
+    loadTouristTaxStripeAvailability().catch(function(err){ console.error(err); });
+  }
+}
+function setCheckinAccessBlocked(message){
+  checkinAccessBlocked=true;
+  showTopAlert(normalizeValue(message)||'Accesso bloccato');
+  var steps=document.querySelector('.steps');
+  if(steps)steps.style.display='none';
+  ['panel1','panel2'].forEach(function(id){
+    var panel=document.getElementById(id);
+    if(panel)panel.style.display='none';
+  });
+  var success=document.getElementById('successScreen');
+  if(success)success.style.display='none';
+  updateSubmitButtonLockState();
+}
+async function hydratePublicSourceChannelHintFromToken(){
+  if(!legacyPortalToken || initialMode!=='checkin' || bookingSourceHint)return;
+  var params=new URLSearchParams();
+  params.set('token',legacyPortalToken);
+  if(legacyAptRef)params.set('apt',legacyAptRef);
+  params.set('mode','checkin');
+  params.set('lang',lang.toUpperCase());
+  try{
+    var res=await fetch('/.netlify/functions/get-public-portal-data?'+params.toString(),{ method:'GET' });
+    var data=await res.json().catch(function(){ return {}; });
+    if(!res.ok){
+      if(Number(res.status)===403 && data && data.code==='BOOKING_TOURIST_TAX_REQUIRED'){
+        if(data.meta && data.meta.source_channel_hint){
+          setPublicSourceChannelHint(data.meta.source_channel_hint);
+        }
+        setCheckinAccessBlocked(data.error||'Accesso al check-in bloccato fino al pagamento della tassa di soggiorno Booking');
+      }
+      return;
+    }
+    if(!data || !data.meta)return;
+    if(data.meta.source_channel_hint){
+      setPublicSourceChannelHint(data.meta.source_channel_hint);
+    }
+    if(data.guest){
+      var checkinEl=document.getElementById('checkin');
+      var checkoutEl=document.getElementById('checkout');
+      if(checkinEl && !normalizeValue(checkinEl.value) && data.guest.data_checkin){
+        checkinEl.value=String(data.guest.data_checkin);
+        markFilled(checkinEl);
+      }
+      if(checkoutEl && !normalizeValue(checkoutEl.value) && data.guest.data_checkout){
+        checkoutEl.value=String(data.guest.data_checkout);
+        markFilled(checkoutEl);
+      }
+      initDateParts();
+    }
+  }catch(err){
+    console.error(err);
+  }
 }
 function isBookingTouristTaxRequired(){
   return bookingSourceHint==='booking';
 }
-function isItalianResidenceSelected(){
+function getResidenceCountryCode(){
   var select=document.getElementById('paeseResidenza');
-  return (select&&select.value?select.value:'IT')==='IT';
+  return normalizeValue(select&&select.value?select.value:'IT').toUpperCase()||'IT';
+}
+function isItalianResidenceSelected(){
+  return getResidenceCountryCode()==='IT';
 }
 function buildRegionCatalog(){
   if(regionCatalogState.loaded)return regionCatalogState;
@@ -942,14 +1189,31 @@ function getCanonicalCountryName(value){
   if(!key)return '';
   return countryOptionsState.canonicalMap.get(key)||normalizeValue(value);
 }
+var COUNTRY_ISO_ALIASES=Object.create(null);
+var countryIsoAliasesPromise=null;
+function ensureCountryIsoAliasesLoaded(){
+  if(countryIsoAliasesPromise)return countryIsoAliasesPromise;
+  countryIsoAliasesPromise=(typeof fetchPublicCheckinRequest==='function'?fetchPublicCheckinRequest('/assets/checkin-country-iso.json',{cache:'force-cache'}):fetchWithPublicTimeout('/assets/checkin-country-iso.json',{cache:'force-cache'},CHECKIN_LOOKUP_COMUNI_TIMEOUT_MS,'','country_aliases_timeout'))
+    .then(function(response){if(!response.ok)throw new Error('country aliases unavailable');return response.json();})
+    .then(function(rows){
+      if(!Array.isArray(rows))throw new Error('invalid country aliases');
+      var aliases=Object.create(null);
+      rows.forEach(function(row){
+        if(!row||!(/^[A-Z]{2}$/).test(row.alpha2)||!(/^[A-Z]{3}$/).test(row.alpha3)||!(/^[0-9]{9}$/).test(String(row.alloggiatiCode))||!normalizeValue(row.name))throw new Error('invalid country alias');
+        [row.alpha2,row.alpha3].forEach(function(code){if(aliases[code]&&aliases[code]!==row.name)throw new Error('ambiguous country alias');aliases[code]=row.name;});
+      });
+      COUNTRY_ISO_ALIASES=aliases;
+    }).catch(function(){/* Exact legacy aliases remain usable if this optional catalogue cannot load. */});
+  return countryIsoAliasesPromise;
+}
 function resolveCountryCodeAlias(value){
-  var raw=normalizeUpperNoSpaces(value).replace(/[^A-Z]/g,'');
+  var raw=normalizeValue(value).toUpperCase();
+  if(!(/^[A-Z]{2,3}$/).test(raw))return '';
+  if(COUNTRY_ISO_ALIASES[raw])return getCanonicalCountryName(COUNTRY_ISO_ALIASES[raw]);
   if(raw.length===2){
     var italianName=getLocalizedRegionName(raw,'it');
-    if(italianName && italianName!==raw){
-      var canonical=getCanonicalCountryName(italianName);
-      return canonical||italianName;
-    }
+    var key=normalizeComuneLookupValue(italianName);
+    if(countryOptionsState.canonicalMap.has(key))return countryOptionsState.canonicalMap.get(key);
   }
   if(raw.length===3 && COUNTRY_ALPHA3_ALIASES[raw]){
     return getCanonicalCountryName(COUNTRY_ALPHA3_ALIASES[raw])||COUNTRY_ALPHA3_ALIASES[raw];
@@ -1030,9 +1294,20 @@ function resolveCanonicalCountryValue(value){
   if(countryOptionsState.displayMap.has(key))return countryOptionsState.displayMap.get(key);
   if(countryOptionsState.canonicalMap.has(key))return countryOptionsState.canonicalMap.get(key);
   if(COUNTRY_ALIASES[key])return getCanonicalCountryName(COUNTRY_ALIASES[key]);
-  var approximate=findApproximateCountryValue(raw);
-  if(approximate)return approximate;
   return '';
+}
+function resolveExactCountryValue(value,allowCodes){
+  var raw=normalizeValue(value);var key=normalizeComuneLookupValue(raw);
+  if(!key)return '';
+  if(countryOptionsState.displayMap.has(key))return countryOptionsState.displayMap.get(key);
+  if(countryOptionsState.canonicalMap.has(key))return countryOptionsState.canonicalMap.get(key);
+  if(COUNTRY_ALIASES[key])return getCanonicalCountryName(COUNTRY_ALIASES[key]);
+  return allowCodes===false?'':resolveCountryCodeAlias(raw);
+}
+function resolveExplicitCountryValue(value){
+  var key=normalizeComuneLookupValue(value);
+  // Mixed municipality/country fields must not expand Roma to Romania or RO to a country.
+  return key&&key.length>3?resolveExactCountryValue(value,false):'';
 }
 function getCountryDisplayValue(value){
   var canonical=resolveCanonicalCountryValue(value)||normalizeValue(value);
@@ -1057,10 +1332,11 @@ function syncCountryFieldPlaceholders(){
   if(birthStateEl)birthStateEl.placeholder=getLocalizedRegionName('FR',lang);
   if(citizenshipEl)citizenshipEl.placeholder=getLocalizedRegionName('IT',lang);
 }
-function syncCountryInputValue(id){
+function syncCountryInputValue(id,resolver){
   var el=document.getElementById(id);
   if(!el)return;
-  var canonical=resolveCanonicalCountryValue(el.value);
+  var resolveValue=typeof resolver==='function'?resolver:resolveCanonicalCountryValue;
+  var canonical=resolveValue(el.value);
   if(!canonical)return;
   var displayValue=getCountryDisplayValue(canonical);
   if(displayValue && displayValue!==el.value){
@@ -1068,15 +1344,18 @@ function syncCountryInputValue(id){
     markFilled(el);
   }
 }
+function syncIssuePlaceCountryInputValue(){
+  syncCountryInputValue('luogoRilascioDocumento',resolveExplicitCountryValue);
+}
 function syncCountryUiLanguage(){
-  syncCountryInputValue('statoNascitaEstero');
+  syncCountryInputValue('statoNascitaEstero',resolveExactCountryValue);
   syncCountryInputValue('cittadinanza');
-  syncCountryInputValue('luogoRilascioDocumento');
+  syncIssuePlaceCountryInputValue();
   var additionalGuestCount=Math.max(0,getNumeroPersone()-1);
   for(var i=0;i<additionalGuestCount;i++){
     syncCountryInputValue('additionalGuest_'+i+'_stato_nascita');
     syncCountryInputValue('additionalGuest_'+i+'_cittadinanza');
-    syncCountryInputValue('additionalGuest_'+i+'_luogo_rilascio_documento');
+    syncCountryInputValue('additionalGuest_'+i+'_luogo_rilascio_documento',resolveExplicitCountryValue);
   }
 }
 function buildSupportWhatsappHref(){
@@ -1094,7 +1373,218 @@ function clearDocumentEmergencyToken(){
 function clearDirectDocumentUploadState(){
   directDocumentUploadState.cacheKey='';
   directDocumentUploadState.uploadBatchToken='';
+  directDocumentUploadState.uploadBatchExpiresAt='';
   directDocumentUploadState.documents=[];
+}
+function getCheckinDocumentDraftKey(){
+  var apartmentKey=normalizeValue(getResolvedApartmentRef()||legacyAptRef||aptRef||'').toLowerCase();
+  if(!apartmentKey)return '';
+  return CHECKIN_DOCUMENT_DRAFT_STORAGE_KEY_PREFIX+apartmentKey;
+}
+function openCheckinDocumentDraftDb(){
+  if(checkinDocumentDraftDbPromise)return checkinDocumentDraftDbPromise;
+  checkinDocumentDraftDbPromise=new Promise(function(resolve){
+    if(!window.indexedDB){
+      resolve(null);
+      return;
+    }
+    try{
+      var request=window.indexedDB.open(CHECKIN_DOCUMENT_DRAFT_DB_NAME,1);
+      request.onupgradeneeded=function(){
+        var db=request.result;
+        if(db && !db.objectStoreNames.contains(CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME)){
+          db.createObjectStore(CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME,{keyPath:'key'});
+        }
+      };
+      request.onsuccess=function(){ resolve(request.result||null); };
+      request.onerror=function(){ resolve(null); };
+      request.onblocked=function(){ resolve(null); };
+    }catch(_error){
+      resolve(null);
+    }
+  });
+  return checkinDocumentDraftDbPromise;
+}
+async function writeCheckinDocumentDraftRecord(record){
+  var db=await openCheckinDocumentDraftDb();
+  var key=getCheckinDocumentDraftKey();
+  if(!db||!key||!record)return false;
+  return new Promise(function(resolve){
+    try{
+      var tx=db.transaction(CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME,'readwrite');
+      tx.oncomplete=function(){ resolve(true); };
+      tx.onerror=function(){ resolve(false); };
+      tx.objectStore(CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME).put({key:key,record:record});
+    }catch(_error){
+      resolve(false);
+    }
+  });
+}
+async function readCheckinDocumentDraftRecord(){
+  var db=await openCheckinDocumentDraftDb();
+  var key=getCheckinDocumentDraftKey();
+  if(!db||!key)return null;
+  var record=await new Promise(function(resolve){
+    try{
+      var tx=db.transaction(CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME,'readonly');
+      tx.onerror=function(){ resolve(null); };
+      var request=tx.objectStore(CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME).get(key);
+      request.onsuccess=function(){
+        resolve(request.result&&request.result.record?request.result.record:null);
+      };
+      request.onerror=function(){ resolve(null); };
+    }catch(_error){
+      resolve(null);
+    }
+  });
+  var savedAt=Number(record&&record.savedAt||0);
+  if(!record||!savedAt||(Date.now()-savedAt)>CHECKIN_DOCUMENT_DRAFT_MAX_AGE_MS){
+    await clearCheckinDocumentDraftRecord();
+    return null;
+  }
+  return record;
+}
+async function clearCheckinDocumentDraftRecord(){
+  var db=await openCheckinDocumentDraftDb();
+  var key=getCheckinDocumentDraftKey();
+  if(!db||!key)return false;
+  return new Promise(function(resolve){
+    try{
+      var tx=db.transaction(CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME,'readwrite');
+      tx.oncomplete=function(){ resolve(true); };
+      tx.onerror=function(){ resolve(false); };
+      tx.objectStore(CHECKIN_DOCUMENT_DRAFT_DB_STORE_NAME).delete(key);
+    }catch(_error){
+      resolve(false);
+    }
+  });
+}
+function getCheckinStripeDraftStorage(){
+  try{
+    return window.sessionStorage||null;
+  }catch(_error){
+    return null;
+  }
+}
+function getCheckinStripeDraftKey(){
+  var apartmentKey=normalizeValue(getResolvedApartmentRef()||legacyAptRef||aptRef||'').toLowerCase();
+  if(!apartmentKey)return '';
+  var sourceKey=normalizeValue(bookingSourceHint||'').toLowerCase();
+  return CHECKIN_STRIPE_DRAFT_STORAGE_KEY_PREFIX+apartmentKey+'::'+sourceKey;
+}
+function writeCheckinStripeReturnDraft(draft){
+  var storage=getCheckinStripeDraftStorage();
+  var key=getCheckinStripeDraftKey();
+  if(!storage||!key||!draft)return;
+  try{
+    storage.setItem(key,JSON.stringify({
+      savedAt:Date.now(),
+      fields:draft.fields&&typeof draft.fields==='object'?draft.fields:{},
+      currentStep:Number(draft.currentStep||1),
+      directDocumentUploadState:draft.directDocumentUploadState&&typeof draft.directDocumentUploadState==='object'
+        ? {
+            cacheKey:String(draft.directDocumentUploadState.cacheKey||''),
+            uploadBatchToken:String(draft.directDocumentUploadState.uploadBatchToken||''),
+            uploadBatchExpiresAt:String(draft.directDocumentUploadState.uploadBatchExpiresAt||''),
+            documents:Array.isArray(draft.directDocumentUploadState.documents)?draft.directDocumentUploadState.documents.slice():[]
+          }
+        : null,
+      guestDocuments:Array.isArray(draft.guestDocuments)?draft.guestDocuments.slice():[]
+    }));
+  }catch(_error){}
+}
+function readCheckinStripeReturnDraft(){
+  var storage=getCheckinStripeDraftStorage();
+  var key=getCheckinStripeDraftKey();
+  if(!storage||!key)return null;
+  try{
+    var raw=storage.getItem(key);
+    if(!raw)return null;
+    var parsed=JSON.parse(raw);
+    var savedAt=Number(parsed&&parsed.savedAt||0);
+    if(!savedAt || (Date.now()-savedAt)>CHECKIN_STRIPE_DRAFT_MAX_AGE_MS){
+      storage.removeItem(key);
+      return null;
+    }
+    return parsed&&typeof parsed==='object'?parsed:null;
+  }catch(_error){
+    try{ storage.removeItem(key); }catch(_innerError){}
+    return null;
+  }
+}
+function clearCheckinStripeReturnDraft(){
+  var storage=getCheckinStripeDraftStorage();
+  var key=getCheckinStripeDraftKey();
+  if(!storage||!key)return;
+  try{
+    storage.removeItem(key);
+  }catch(_error){}
+}
+function captureCheckinStripeDraftFields(){
+  var fields={};
+  Array.prototype.forEach.call(document.querySelectorAll('input[id],select[id],textarea[id]'),function(el){
+    if(!el||!el.id)return;
+    var type=String(el.type||'').toLowerCase();
+    if(['button','file','image','reset','submit'].indexOf(type)>=0)return;
+    if(type==='checkbox' || type==='radio'){
+      fields[el.id]=!!el.checked;
+      return;
+    }
+    fields[el.id]=el.value;
+  });
+  return fields;
+}
+function applyCheckinStripeDraftFieldValue(id,value){
+  var el=document.getElementById(id);
+  if(!el)return;
+  var type=String(el.type||'').toLowerCase();
+  if(type==='checkbox' || type==='radio'){
+    el.checked=!!value;
+    return;
+  }
+  el.value=value===undefined||value===null?'':String(value);
+  if(type!=='hidden')markFilled(el);
+}
+function hasTouristTaxStripeReturnParams(){
+  var params=new URLSearchParams(window.location.search);
+  return params.has('stripe_checkout') || params.has('stripe_session_id');
+}
+function hasPreparedDirectCheckinDocuments(){
+  return !!(directDocumentUploadState.uploadBatchToken && Array.isArray(directDocumentUploadState.documents) && directDocumentUploadState.documents.length);
+}
+function parseDirectDocumentUploadExpiresAt(value){
+  var parsed=Date.parse(String(value||'').trim());
+  return Number.isFinite(parsed)?parsed:0;
+}
+function hasReusableDirectDocumentUploadBatchToken(){
+  if(!hasPreparedDirectCheckinDocuments())return false;
+  var expiresAtMs=parseDirectDocumentUploadExpiresAt(directDocumentUploadState.uploadBatchExpiresAt);
+  if(!expiresAtMs)return false;
+  return (expiresAtMs-Date.now())>(60*1000);
+}
+function getCheckinStripeDraftPreparationMessage(){
+  return lang==='en'
+    ? 'To keep the uploaded documents after the Stripe payment, complete check-in, check-out, surname, email, and phone first.'
+    : 'Per mantenere i documenti dopo il pagamento Stripe, completa prima check-in, check-out, cognome, email e telefono.';
+}
+function getCheckinStripePreparedDocumentsExpiredMessage(){
+  return lang==='en'
+    ? 'The documents saved before the Stripe payment are no longer valid. Upload them again before continuing.'
+    : 'I documenti salvati prima del pagamento Stripe non sono piu validi. Caricali di nuovo prima di continuare.';
+}
+function createCheckinStripeDraftError(message,fieldId){
+  var error=new Error(message);
+  error.fieldId=fieldId||'documentFlowField';
+  error.recoveryDisabled=true;
+  return error;
+}
+function getCheckinStripeDraftPreparationFieldId(payload){
+  if(!normalizeValue(payload&&payload.data_checkin))return 'checkin';
+  if(!normalizeValue(payload&&payload.data_checkout))return 'checkout';
+  if(!normalizeValue(payload&&payload.cognome))return 'cognome';
+  if(!normalizeValue(payload&&payload.email))return 'email';
+  if(!normalizeValue(payload&&payload.telefono))return 'telefono';
+  return '';
 }
 function buildDocumentEmergencyPayload(payload){
   return {
@@ -1114,9 +1604,7 @@ function getTouristTaxProofEntries(){
   return Array.isArray(entries)?entries:[];
 }
 function normalizeTouristTaxMethod(value){
-  return TOURIST_TAX_STRIPE_ENABLED&&String(value||'').trim().toLowerCase()===TOURIST_TAX_STRIPE_METHOD
-    ? TOURIST_TAX_STRIPE_METHOD
-    : TOURIST_TAX_BANK_TRANSFER_METHOD;
+  return TOURIST_TAX_STRIPE_METHOD;
 }
 function getTouristTaxPaymentMethod(){
   var selected=document.querySelector('input[name="touristTaxMethod"]:checked');
@@ -1276,7 +1764,7 @@ function updateTouristTaxStripeButton(){
 async function loadTouristTaxStripeAvailability(){
   if(TOURIST_TAX_STRIPE_ENABLED || !isBookingTouristTaxRequired())return TOURIST_TAX_STRIPE_ENABLED;
   try{
-    var res=await fetch('/.netlify/functions/create-public-tourist-tax-stripe-checkout',{ method:'GET' });
+    var res=await fetchWithPublicTimeout('/.netlify/functions/create-public-tourist-tax-stripe-checkout',{ method:'GET' },CHECKIN_TOURIST_TAX_STRIPE_TIMEOUT_MS,getTouristTaxStripeErrorMessage(),'tourist_tax_stripe_timeout');
     var data=await res.json().catch(function(){ return {}; });
     TOURIST_TAX_STRIPE_ENABLED=!!(res.ok && data && data.enabled===true);
   }catch(_error){
@@ -1419,7 +1907,8 @@ async function startTouristTaxStripeCheckout(){
   setTouristTaxVerificationStatus('loading',msg('touristTaxStripePreparing'));
   try{
     var payload=buildPayload();
-    var res=await fetch('/.netlify/functions/create-public-tourist-tax-stripe-checkout',{
+    await prepareCheckinStripeReturnDraftBeforeStripe(payload);
+    var res=await fetchWithPublicTimeout('/.netlify/functions/create-public-tourist-tax-stripe-checkout',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
@@ -1428,25 +1917,36 @@ async function startTouristTaxStripeCheckout(){
         amount:amount,
         currency:TOURIST_TAX_PAYMENT_DETAILS.currency,
         email:payload&&payload.email?payload.email:'',
+        nome:payload&&payload.nome?payload.nome:'',
+        telefono:payload&&payload.telefono?payload.telefono:'',
+        numero_persone:payload&&payload.numero_persone?payload.numero_persone:1,
         cognome:payload&&payload.cognome?payload.cognome:'',
+        data_checkin:payload&&payload.data_checkin?payload.data_checkin:'',
+        data_checkout:payload&&payload.data_checkout?payload.data_checkout:'',
         lingua:lang,
+        booking_id:payload.booking_id,
+        marketing_consent:!!(payload&&payload.marketing_consent),
+        marketing_consent_at:(payload&&payload.marketing_consent_at)||new Date().toISOString(),
         return_path:buildTouristTaxStripeReturnPath()
       })
-    });
+    },CHECKIN_TOURIST_TAX_STRIPE_TIMEOUT_MS,getTouristTaxStripeErrorMessage(),'tourist_tax_stripe_timeout');
     var data=await res.json().catch(function(){ return {}; });
     if(!res.ok || !data || !data.url){
-      var checkoutMessage=data&&data.message?data.message:'Pagamento Stripe non disponibile al momento. Usa il bonifico o contatta Serena su WhatsApp.';
+      var checkoutMessage=data&&data.message?data.message:'Pagamento Stripe non disponibile al momento. Riprova o contatta Serena su WhatsApp.';
       setTouristTaxVerificationStatus('error',checkoutMessage);
       throw createTouristTaxVerificationError(checkoutMessage,'touristTaxStripeField');
     }
+    if(data.resume_flow)await saveCheckinCheckoutResumeDraft(data);
     var redirectWindow=window.open(data.url,'_self');
     if(!redirectWindow)window.location.href=data.url;
   }catch(err){
     console.error(err);
-    setFieldError('touristTaxStripeField',err.message||getTouristTaxStripeErrorMessage());
-    showTopAlert(err.message||getTouristTaxStripeErrorMessage());
-    showToast(err.message||getTouristTaxStripeErrorMessage());
-    setTouristTaxVerificationStatus('error',err.message||getTouristTaxStripeErrorMessage());
+    var stripeCheckoutErrorMessage=getPublicAsyncErrorMessage(err,getTouristTaxStripeErrorMessage());
+    var stripeCheckoutFieldId=err&&err.fieldId?mapServerFieldId(err.fieldId):'touristTaxStripeField';
+    setFieldError(stripeCheckoutFieldId,stripeCheckoutErrorMessage);
+    showTopAlert(stripeCheckoutErrorMessage);
+    showToast(stripeCheckoutErrorMessage);
+    setTouristTaxVerificationStatus('error',stripeCheckoutErrorMessage);
   }finally{
     touristTaxStripeCheckoutRequestInFlight=null;
     updateTouristTaxStripeButton();
@@ -1475,9 +1975,10 @@ async function handleInitialTouristTaxStripeReturn(){
     showToast(msg('touristTaxStripeVerifySuccess'));
   }catch(err){
     console.error(err);
-    setFieldError('touristTaxStripeField',err.message||getTouristTaxStripeErrorMessage());
-    showTopAlert(err.message||getTouristTaxStripeErrorMessage());
-    showToast(err.message||getTouristTaxStripeErrorMessage());
+    var stripeReturnErrorMessage=getPublicAsyncErrorMessage(err,getTouristTaxStripeErrorMessage());
+    setFieldError('touristTaxStripeField',stripeReturnErrorMessage);
+    showTopAlert(stripeReturnErrorMessage);
+    showToast(stripeReturnErrorMessage);
   }finally{
     clearTouristTaxStripeReturnParams();
   }
@@ -1504,17 +2005,23 @@ async function verifyTouristTaxPaymentBeforeSubmit(payload){
   setTouristTaxVerificationStatus('loading',msg('touristTaxVerifyPreparing'));
   updateTouristTaxWhatsappLink();
   var verificationFiles=await buildTouristTaxVerificationFiles();
-  var res=await fetch('/.netlify/functions/verify-public-tourist-tax-payment',{
+  var res=await fetchWithPublicTimeout('/.netlify/functions/verify-public-tourist-tax-payment',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({
+      apartment_ref:payload&&payload.apartment_ref,
+      email:payload&&payload.email,
+      telefono:payload&&payload.telefono,
+      cognome:payload&&payload.cognome,
+      data_checkin:payload&&payload.data_checkin,
+      data_checkout:payload&&payload.data_checkout,
       expected_amount:verificationPayload&&verificationPayload.amount,
       currency:verificationPayload&&verificationPayload.currency,
       beneficiary:verificationPayload&&verificationPayload.beneficiary,
       iban:verificationPayload&&verificationPayload.iban,
       files:verificationFiles
     })
-  });
+  },CHECKIN_TOURIST_TAX_VERIFY_TIMEOUT_MS,'Caricamento fallito. Contatta Serena su WhatsApp.','tourist_tax_verify_timeout');
   var data=await res.json().catch(function(){ return {}; });
   if(!res.ok){
     var unavailableMessage=data&&data.message?data.message:'Caricamento fallito. Contatta Serena su WhatsApp.';
@@ -1554,12 +2061,7 @@ function updateTouristTaxMethodUi(){
   var stripeOption=document.getElementById('touristTaxMethodStripeOption');
   var bankPanel=document.getElementById('touristTaxBankPanel');
   var stripePanel=document.getElementById('touristTaxStripeField');
-  if(stripeOption)stripeOption.style.display=TOURIST_TAX_STRIPE_ENABLED?'':'none';
-  if(!TOURIST_TAX_STRIPE_ENABLED&&method===TOURIST_TAX_STRIPE_METHOD){
-    method=TOURIST_TAX_BANK_TRANSFER_METHOD;
-    setTouristTaxPaymentMethod(method);
-    return;
-  }
+  if(stripeOption)stripeOption.style.display='';
   if(bankOption)bankOption.classList.toggle('active',method===TOURIST_TAX_BANK_TRANSFER_METHOD);
   if(stripeOption)stripeOption.classList.toggle('active',method===TOURIST_TAX_STRIPE_METHOD);
   if(bankPanel)bankPanel.style.display=method===TOURIST_TAX_BANK_TRANSFER_METHOD?'':'none';
@@ -1647,11 +2149,11 @@ function hasValidDocumentEmergencyToken(payload){
   return true;
 }
 async function requestDocumentEmergencyToken(payload){
-  var res=await fetch('/.netlify/functions/create-public-checkin-emergency-token',{
+  var res=await fetchWithPublicTimeout('/.netlify/functions/create-public-checkin-emergency-token',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify(buildDocumentEmergencyPayload(payload))
-  });
+  },CHECKIN_EMERGENCY_REQUEST_TIMEOUT_MS,msg('documentsEmergencyRetry'),'document_emergency_timeout');
   var data=await res.json().catch(function(){ return {}; });
   if(!res.ok || !data || !data.token){
     throw new Error((data&&data.fields&&data.fields[0]&&data.fields[0].message)||data.error||msg('documentsEmergencyRetry'));
@@ -1692,6 +2194,23 @@ function getGuestDocumentRequirementMessage(status){
   if(lang==='en')return 'Upload at least one document for each guest before opening the portal. Missing: '+missingGuests+'.';
   return 'Carica almeno un documento per ogni ospite prima di aprire il portale. Mancano: '+missingGuests+'.';
 }
+function getGuestDocumentRequirementNote(status){
+  var currentStatus=status||getGuestDocumentStatus();
+  var totalGuests=Math.max(getNumeroPersone(),1);
+  if(currentStatus.complete)return t('documentFlowNote');
+  if(totalGuests<=1){
+    return lang==='en'
+      ? 'Upload at least one readable document for the main guest before continuing.'
+      : 'Carica almeno un documento leggibile dell ospite principale prima di continuare.';
+  }
+  var missingCount=currentStatus.missing.length;
+  if(lang==='en'){
+    return 'This reservation includes '+totalGuests+' guests. Upload at least one document for each guest before continuing. '
+      +(missingCount>0?'Still missing '+missingCount+' guest'+(missingCount===1?'':'s')+'.':'');
+  }
+  return 'Questa prenotazione include '+totalGuests+' ospiti. Carica almeno un documento per ogni ospite prima di continuare. '
+    +(missingCount>0?'Ne mancano ancora '+missingCount+'.':'');
+}
 function hasAllRequiredGuestDocuments(){
   return getGuestDocumentStatus().complete;
 }
@@ -1710,12 +2229,13 @@ function getUploadedGuestDocumentsTotalBytes(){
   },0);
 }
 function shouldUseDirectCheckinDocumentUpload(){
-  return getUploadedGuestDocumentsTotalBytes()>MAX_GUEST_SUBMIT_UPLOAD_BYTES;
+  return hasPreparedDirectCheckinDocuments() || getUploadedGuestDocumentsTotalBytes()>MAX_GUEST_SUBMIT_UPLOAD_BYTES;
 }
 function shouldUseDocumentEmergencyFlow(){
   return documentEmergencyBypass && !hasAllRequiredGuestDocuments();
 }
 function updateDocumentFlowUi(){
+  syncGuestCountUiFromField();
   if(hasAllRequiredGuestDocuments()){
     documentEmergencyBypass=false;
     clearDocumentEmergencyToken();
@@ -1751,7 +2271,7 @@ function updateDocumentFlowUi(){
   }
   statusEl.className='document-flow-status warning';
   statusEl.textContent=getGuestDocumentRequirementMessage(status);
-  noteEl.innerHTML=t('documentFlowNote');
+  noteEl.innerHTML=getGuestDocumentRequirementNote(status);
   buttonEl.style.display='';
   updateSubmitButtonLockState();
 }
@@ -1772,10 +2292,9 @@ async function startDocumentEmergencyFlow(){
     updateDocumentFlowUi();
     showToast(msg('documentsEmergencyActivated'));
   }catch(err){
-    documentEmergencyBypass=false;
     clearDocumentEmergencyToken();
     updateDocumentFlowUi();
-    showToast(err&&err.message?err.message:msg('documentsEmergencyRetry'));
+    showToast(getPublicAsyncErrorMessage(err,msg('documentsEmergencyPending')));
   }finally{
     if(buttonEl){
       buttonEl.disabled=false;
@@ -1788,15 +2307,46 @@ function updateSuccessMessage(usedEmergencyFlow){
   if(!messageEl)return;
   messageEl.innerHTML=usedEmergencyFlow?t('successMsgEmergency'):t('successMsg');
 }
+function buildSuccessPortalFallbackUrl(data,rawPortalUrl){
+  var queryToken='';
+  var queryApt='';
+  if(rawPortalUrl){
+    try{
+      var parsedUrl=new URL(String(rawPortalUrl),PORTAL_BASE_URL.replace(/\/+$/,'')+'/');
+      queryToken=getFirstQueryParam(parsedUrl.searchParams,['token','portale_token']);
+      queryApt=getFirstQueryParam(parsedUrl.searchParams,['apt','aptId','apartment_ref','apartment_id','key']);
+    }catch(_err){}
+  }
+  var recordToken=normalizeValue(data&&data.record&&data.record.portale_token);
+  var currentToken=getFirstQueryParam(new URLSearchParams(window.location.search),['token','portale_token']);
+  var portalToken=recordToken||queryToken||currentToken;
+  if(!portalToken)return '';
+  var currentApt=aptRef||legacyAptRef||getFirstQueryParam(new URLSearchParams(window.location.search),['apt','aptId','apartment_ref','apartment_id','key']);
+  var portalApt=currentApt||queryApt;
+  if(window.siteLinks?.buildPortalTokenUrl){
+    return window.siteLinks.buildPortalTokenUrl(portalToken,portalApt||'','portale');
+  }
+  var fallbackUrl=new URL('/portale.html',PORTAL_BASE_URL.replace(/\/+$/,'')+'/');
+  fallbackUrl.searchParams.set('token',portalToken);
+  if(portalApt)fallbackUrl.searchParams.set('apt',portalApt);
+  return fallbackUrl.toString();
+}
+function resolveSuccessPortalUrl(data){
+  var rawPortalUrl=normalizeValue(data&&data.portal_url);
+  if(rawPortalUrl){
+    var normalizedPortalUrl=rawPortalUrl.replace(/^https?:\/\/[^/]+/i,PORTAL_BASE_URL.replace(/\/+$/,''));
+    if(/portale\.html/i.test(normalizedPortalUrl))return normalizedPortalUrl;
+    var normalizedFallback=buildSuccessPortalFallbackUrl(data,normalizedPortalUrl);
+    if(normalizedFallback)return normalizedFallback;
+  }
+  return buildSuccessPortalFallbackUrl(data,rawPortalUrl);
+}
 function renderSuccessActions(data,usedEmergencyFlow){
   var actions=document.getElementById('successActions');
   if(!actions)return;
   actions.innerHTML='';
   var links=[];
-  var portalUrl='';
-  if(data&&data.portal_url){
-    portalUrl=String(data.portal_url).replace(/^https?:\/\/[^/]+/,PORTAL_BASE_URL.replace(/\/+$/,''));
-  }
+  var portalUrl=resolveSuccessPortalUrl(data);
   if(usedEmergencyFlow){
     links.push('<a href="'+buildSupportWhatsappHref()+'" class="success-link-secondary" target="_blank" rel="noopener">'+msg('documentsWhatsappCta')+'</a>');
   }
@@ -1805,7 +2355,7 @@ function renderSuccessActions(data,usedEmergencyFlow){
   }
   actions.innerHTML=links.join('');
   if(portalUrl && !usedEmergencyFlow){
-    setTimeout(function(){ window.location.href = portalUrl; }, 600);
+    setTimeout(function(){ window.location.href = portalUrl; }, 1500);
   }
 }
 
@@ -1826,6 +2376,7 @@ function setLang(l){
   hydrateResidenceCountrySelect();
   syncCountryFieldPlaceholders();
   initDateParts();
+  updateCfFieldUi();
   renderAdditionalGuests();
   updateBirthOriginUi();
   updatePrimaryGuestUi();
@@ -1869,12 +2420,113 @@ function toggleInvoiceFields(){
 }
 function requiresItalianCompanySdi(){
   if(!document.getElementById('vuoiFattura').checked)return false;
-  var vatCheck=classifyVatNumber(document.getElementById('piva').value);
+  var vatCheck=classifyVatNumber(document.getElementById('piva').value,{countryCode:getResidenceCountryCode()});
   return vatCheck.kind==='it' && vatCheck.valid;
 }
 function updateInvoiceBusinessRequirements(){
+  var sdiField=document.getElementById('sdiField');
   var reqEl=document.getElementById('sdiReq');
-  if(reqEl)reqEl.style.display=requiresItalianCompanySdi()?'':'none';
+  var sdiEl=document.getElementById('sdi');
+  var requiresItalianSdi=requiresItalianCompanySdi();
+  if(reqEl)reqEl.style.display=requiresItalianSdi?'':'none';
+  if(sdiField)sdiField.dataset.sdiRequired=requiresItalianSdi?'true':'false';
+  if(!requiresItalianSdi && sdiEl){
+    var vatValue=normalizeValue(document.getElementById('piva').value);
+    if(vatValue){
+      var vatCheck=classifyVatNumber(vatValue,{countryCode:getResidenceCountryCode()});
+      if(vatCheck.valid && vatCheck.kind!=='it' && sdiEl.value){
+        sdiEl.value='';
+        markFilled(sdiEl);
+      }
+    }
+    clearFieldError('sdi');
+  }
+}
+
+function hasResidenceCountryOption(code){
+  var select=document.getElementById('paeseResidenza');
+  if(!select || !code)return false;
+  var normalized=String(code).trim().toUpperCase();
+  return Array.prototype.some.call(select.options,function(option){
+    return String(option.value||'').trim().toUpperCase()===normalized;
+  });
+}
+
+function setResidenceCountryValue(code,options){
+  var select=document.getElementById('paeseResidenza');
+  var normalized=String(code||'').trim().toUpperCase();
+  if(!select || !normalized || !hasResidenceCountryOption(normalized))return false;
+  if(options && options.manual)residenceCountrySelectionState.manual=true;
+  if(select.value===normalized){
+    onPaeseChange();
+    return false;
+  }
+  select.value=normalized;
+  markFilled(select);
+  if(options && options.auto)residenceCountrySelectionState.lastAutoCode=normalized;
+  onPaeseChange();
+  return true;
+}
+
+function shouldAutoSelectResidenceCountry(){
+  if(residenceCountrySelectionState.manual)return false;
+  if(!isItalianResidenceSelected())return false;
+  return !normalizeValue(document.getElementById('cf')?.value)
+    && !normalizeValue(document.getElementById('indirizzo')?.value)
+    && !normalizeValue(document.getElementById('citta')?.value)
+    && !normalizeValue(document.getElementById('cap')?.value)
+    && !normalizeValue(document.getElementById('provincia')?.value);
+}
+
+function syncResidenceCountryFromCitizenship(){
+  if(!shouldAutoSelectResidenceCountry())return;
+  if(!countryOptionsState.loaded){
+    ensureCountryOptionsLoaded().finally(function(){ syncResidenceCountryFromCitizenship(); });
+    return;
+  }
+  var citizenshipEl=document.getElementById('cittadinanza');
+  if(!citizenshipEl)return;
+  var canonical=resolveCanonicalCountryValue(citizenshipEl.value);
+  if(!canonical || isItalianCountryValue(canonical))return;
+  var code=resolveCountryRegionCode(canonical);
+  if(!code || code==='IT' || code==='OTHER')return;
+  setResidenceCountryValue(code,{auto:true});
+}
+
+function getCfHelperMessage(){
+  if(isItalianResidenceSelected()){
+    switch(lang){
+      case 'en': return 'If you only have a foreign tax number, first change the residence country above.';
+      case 'de': return 'Wenn Sie nur eine auslaendische Steuernummer haben, aendern Sie zuerst oben Ihr Wohnsitzland.';
+      case 'fr': return 'Si vous avez seulement un numero fiscal etranger, changez d abord le pays de residence ci-dessus.';
+      case 'es': return 'Si solo tiene un tax number extranjero, cambie antes el pais de residencia aqui arriba.';
+      case 'ru': return 'Esli u vas tolko inostrannyy nalogovyy nomer, snachala izmenite stranu prozhivaniya vyshe.';
+      default: return 'Se hai solo un tax number estero, cambia prima il Paese di residenza qui sopra.';
+    }
+  }
+  switch(lang){
+    case 'en': return 'You can leave this field empty or enter your foreign tax number.';
+    case 'de': return 'Sie koennen dieses Feld leer lassen oder Ihre auslaendische Steuernummer eingeben.';
+    case 'fr': return 'Vous pouvez laisser ce champ vide ou saisir votre numero fiscal etranger.';
+    case 'es': return 'Puede dejar este campo vacio o introducir su tax number extranjero.';
+    case 'ru': return 'Mozhno ostavit pole pustym ili ukazat inostrannyy nalogovyy nomer.';
+    default: return 'Puoi lasciare vuoto questo campo oppure inserire il tuo tax number estero.';
+  }
+}
+
+function updateCfFieldUi(){
+  var cfInput=document.getElementById('cf');
+  if(cfInput)cfInput.placeholder=isItalianResidenceSelected()?'RSSMRA80A01H501Z':'12345678-1-42';
+  var note=document.getElementById('cfHelperNote');
+  if(note){
+    note.textContent=getCfHelperMessage();
+    note.style.display='block';
+  }
+}
+
+function handleResidenceCountryChange(){
+  residenceCountrySelectionState.manual=true;
+  onPaeseChange();
 }
 
 function onPaeseChange(){
@@ -1885,6 +2537,10 @@ function onPaeseChange(){
   document.getElementById('indirizzoCard').style.display=isItalian?'':'none';
   document.getElementById('countryNotice').style.display=isItalian?'none':'block';
   document.getElementById('cfReq').style.display=isItalian?'':'none';
+  updateCfFieldUi();
+  updateInvoiceBusinessRequirements();
+  if(isItalian)scheduleCfAutofill();
+  if(currentStep===2)buildReview();
 }
 
 function markFilled(el){el.classList.toggle('filled',el.value.length>0);}
@@ -1911,7 +2567,8 @@ function parseCsvLine(line){
 function ensureCountryOptionsLoaded(){
   if(countryOptionsState.loaded)return Promise.resolve(countryOptionsState);
   if(countryOptionsState.loading)return countryOptionsState.loading;
-  countryOptionsState.loading=fetch('stati.csv',{cache:'force-cache'})
+  countryOptionsState.loading=Promise.all([fetchWithPublicTimeout('stati.csv',{cache:'force-cache'},CHECKIN_LOOKUP_COMUNI_TIMEOUT_MS,'','country_options_timeout'),ensureCountryIsoAliasesLoaded()])
+    .then(function(results){return results[0];})
     .then(function(res){
       if(!res.ok)throw new Error('country options load failed');
       return res.text();
@@ -1963,13 +2620,43 @@ function isItalianCountryValue(value){
   return normalized==='italia'||normalized==='italy'||normalized==='it';
 }
 function isKnownForeignCountryValue(value){
-  var normalized=normalizeKnownCountryValue(value);
-  if(!normalized)return false;
-  var key=normalizeComuneLookupValue(normalized);
-  return !isItalianCountryValue(normalized) && (!!key && (countryOptionsState.displayMap.has(key) || Object.prototype.hasOwnProperty.call(COUNTRY_ALIASES, normalizeComuneLookupValue(value))));
+  var canonical=resolveCanonicalCountryValue(value);
+  return !!canonical && !isItalianCountryValue(canonical);
+}
+function isKnownForeignIssuePlaceCountryValue(value){
+  var canonical=resolveExplicitCountryValue(value);
+  return !!canonical && !isItalianCountryValue(canonical);
+}
+function getConsistentForeignCountryValue(values){
+  var canonicalValues=(values||[])
+    .map(function(value){ return normalizeKnownCountryValue(value); })
+    .filter(function(value){ return value && isKnownForeignCountryValue(value); });
+  if(!canonicalValues.length)return '';
+  var firstKey=normalizeComuneLookupValue(canonicalValues[0]);
+  var consistent=canonicalValues.every(function(value){
+    return normalizeComuneLookupValue(value)===firstKey;
+  });
+  return consistent?canonicalValues[0]:'';
+}
+function getCurrentResidenceCountryValue(){
+  var select=document.getElementById('paeseResidenza');
+  return select?String(select.value||'').trim():'';
+}
+function getTrustedOcrForeignIssuePlaceCountry(data){
+  var issueCountry=normalizeKnownCountryValue(data&&data.luogo_rilascio||'');
+  if(!issueCountry || !isKnownForeignIssuePlaceCountryValue(issueCountry))return '';
+  var consensusCountry=getConsistentForeignCountryValue([
+    data&&data.cittadinanza,
+    data&&data.stato_nascita,
+    getCurrentResidenceCountryValue()
+  ]);
+  if(!consensusCountry)return issueCountry;
+  return normalizeComuneLookupValue(consensusCountry)===normalizeComuneLookupValue(issueCountry)
+    ? issueCountry
+    : '';
 }
 function handleIssuePlaceAsCountry(value){
-  var canonical=resolveCanonicalCountryValue(value)||normalizeValue(value);
+  var canonical=resolveExplicitCountryValue(value)||normalizeValue(value);
   var normalized=getCountryDisplayValue(canonical)||canonical;
   var inputEl=document.getElementById('luogoRilascioDocumento');
   if(inputEl&&normalized&&inputEl.value!==normalized){
@@ -1991,12 +2678,39 @@ function handleIssuePlaceInput(){
   }
 }
 function handleIssuePlaceBlur(){
-  handleCountryFieldBlur('luogoRilascioDocumento');
   ensureCountryOptionsLoaded().finally(function(){
+    var el=document.getElementById('luogoRilascioDocumento');
+    if(!el)return;
+    var canonical=resolveExplicitCountryValue(el.value);
+    var normalized=canonical?getCountryDisplayValue(canonical):'';
+    if(normalized&&normalized!==el.value){
+      el.value=normalized;
+      markFilled(el);
+    }
     if(normalizeValue(document.getElementById('luogoRilascioDocumento')?.value))handleComuneFieldInput('issue');
   });
 }
+var foreignBirthMunicipalityResolution=null;
+async function resolveForeignBirthCountryInput(){
+  await ensureCountryOptionsLoaded();
+  var input=document.getElementById('statoNascitaEstero');var raw=normalizeValue(input&&input.value);
+  if(!raw||isBornInItaly())return;
+  var country=resolveExactCountryValue(raw);
+  if(country){input.value=getCountryDisplayValue(country)||country;scheduleCfAutofill();return;}
+  var matches=[];
+  try{matches=await fetchComuneMatchesWithRetry(raw,'');}catch(error){return;}
+  if(input.value!==raw||isBornInItaly())return;
+  var exact=matches.filter(function(match){return normalizeComuneLookupValue(match.nome)===normalizeComuneLookupValue(raw);});
+  if(exact.length!==1)return;
+  manualGuestFieldEdits.natoInItalia=true;manualGuestFieldEdits.luogoNascita=true;manualGuestFieldEdits.statoNascitaEstero=true;
+  document.getElementById('natoInItalia').value='1';
+  document.getElementById('luogoNascita').value=raw;
+  input.value='';updateBirthOriginUi();
+  setComuneResolvedValue('birth',exact[0],raw);scheduleCfAutofill();
+  showToast(lang==='en'?'Italian town recognized: Born in Italy selected.':'Comune italiano riconosciuto: selezionato Nato in Italia.');
+}
 function handleCountryFieldBlur(id){
+  if(id==='statoNascitaEstero'){foreignBirthMunicipalityResolution=resolveForeignBirthCountryInput();return;}
   ensureCountryOptionsLoaded().finally(function(){
     var el=document.getElementById(id);
     if(!el)return;
@@ -2006,6 +2720,7 @@ function handleCountryFieldBlur(id){
       el.value=normalized;
       markFilled(el);
     }
+    if(id==='cittadinanza')syncResidenceCountryFromCitizenship();
     if(id==='statoNascitaEstero')scheduleCfAutofill();
   });
 }
@@ -2030,6 +2745,9 @@ function isValidSdi(v){return /^[A-Z0-9]{7}$/.test(normalizeValue(v).toUpperCase
 function normalizeVatInput(value){
   return normalizeUpperNoSpaces(value).replace(/[^A-Z0-9]/g,'');
 }
+function looksLikeStructuredForeignTaxId(value){
+  return /^\d{8}[./-]\d[./-]\d{2}$/.test(normalizeValue(value).toUpperCase());
+}
 function isValidItalianVatNumber(value){
   var raw=normalizeVatInput(value);
   if(raw.indexOf('IT')===0)raw=raw.slice(2);
@@ -2045,12 +2763,23 @@ function isValidItalianVatNumber(value){
   }
   return ((10-(sum%10))%10)===parseInt(raw.charAt(10),10);
 }
-function classifyVatNumber(value){
+function classifyVatNumber(value,options){
+  var original=normalizeValue(value).toUpperCase();
   var raw=normalizeVatInput(value);
+  var countryCode=normalizeValue(options&&options.countryCode?options.countryCode:'').toUpperCase();
+  var explicitItalian=original.indexOf('IT')===0;
   if(!raw)return { kind:'empty', valid:false };
-  if(/^(IT)?\d{11}$/.test(raw))return { kind:'it', valid:isValidItalianVatNumber(raw) };
+  var italian=raw.indexOf('IT')===0?raw.slice(2):raw;
+  if(/^\d{11}$/.test(italian)){
+    var italianValid=isValidItalianVatNumber(italian);
+    if(explicitItalian)return { kind:'it', valid:italianValid };
+    if(italianValid)return { kind:'it', valid:true };
+    if(countryCode && countryCode!=='IT')return { kind:'extra', valid:true };
+    if(looksLikeStructuredForeignTaxId(original))return { kind:'extra', valid:true };
+    return { kind:'it', valid:false };
+  }
   if(/^[A-Z]{2}[A-Z0-9]{2,14}$/.test(raw))return { kind:'eu', valid:true };
-  if(/^[A-Z0-9][A-Z0-9./ -]{2,20}$/.test(normalizeValue(value).toUpperCase()))return { kind:'extra', valid:true };
+  if(/^[A-Z0-9][A-Z0-9./ -]{2,20}$/.test(original))return { kind:'extra', valid:true };
   return { kind:'invalid', valid:false };
 }
 function isValidPiva(v){return classifyVatNumber(v).valid;}
@@ -2078,6 +2807,12 @@ function getNumeroPersone(){
   var el=document.getElementById('numeroPersone');
   var value=parseInt(el&&el.value?el.value:'1',10);
   return value>1?value:1;
+}
+function syncGuestCountUiFromField(){
+  var count=getNumeroPersone();
+  if(count===renderedGuestCount)return false;
+  updatePrimaryGuestUi();
+  return true;
 }
 function getPrimaryGuestRoleType(){
   if(getNumeroPersone()<=1)return 16;
@@ -2351,7 +3086,7 @@ async function resolveComuneMatches(kind,value,provinceHint){
     resetComuneChoice(kind);
     return;
   }
-  if(kind==='issue'&&isKnownForeignCountryValue(raw)){
+  if(kind==='issue'&&isKnownForeignIssuePlaceCountryValue(raw)){
     handleIssuePlaceAsCountry(raw);
     return;
   }
@@ -2373,11 +3108,11 @@ async function fetchComuneMatchesWithRetry(raw,province){
   var lastError=null;
   for(var attempt=0;attempt<3;attempt++){
     try{
-      var res=await fetch('/.netlify/functions/lookup-comuni',{
+      var res=await fetchWithPublicTimeout('/.netlify/functions/lookup-comuni',{
         method:'POST',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({q:raw,provincia:province})
-      });
+      },CHECKIN_LOOKUP_COMUNI_TIMEOUT_MS,'','lookup_comuni_timeout');
       if(!res.ok)throw new Error('lookup failed');
       var data=await res.json();
       return Array.isArray(data.matches)?data.matches:[];
@@ -2399,7 +3134,7 @@ async function ensureComuneMatchResolved(kind){
   var normalizedValue=normalizeComuneInputValue(inputEl.value);
   var normalizedLookup=normalizeComuneLookupValue(normalizedValue);
   if(!normalizedLookup)return;
-  if(kind==='issue'&&isKnownForeignCountryValue(normalizedValue)){
+  if(kind==='issue'&&isKnownForeignIssuePlaceCountryValue(normalizedValue)){
     handleIssuePlaceAsCountry(normalizedValue);
     return;
   }
@@ -2408,6 +3143,7 @@ async function ensureComuneMatchResolved(kind){
   await resolveComuneMatches(kind,normalizedValue,getComuneProvinceHint(kind,normalizedValue));
 }
 async function ensureCriticalComuneLookupsResolved(){
+  if(foreignBirthMunicipalityResolution)await foreignBirthMunicipalityResolution;
   await ensureCountryOptionsLoaded();
   var tasks=[];
   if(isBornInItaly()&&normalizeValue(document.getElementById('luogoNascita')?.value)){
@@ -2437,7 +3173,7 @@ function handleComuneFieldInput(kind){
   if(inputEl){
     if(inputEl.value!==normalizedValue)inputEl.value=normalizedValue;
   }
-  if(kind==='issue'&&isKnownForeignCountryValue(normalizedValue)){
+  if(kind==='issue'&&isKnownForeignIssuePlaceCountryValue(normalizedValue)){
     handleIssuePlaceAsCountry(normalizedValue);
     clearFieldError(cfg.fieldId);
     return;
@@ -2635,14 +3371,14 @@ function normalizeCitizenshipValue(value){
   return resolveCanonicalCountryValue(value)||normalizeValue(value);
 }
 function resolveOcrBirthOrigin(data){
-  var explicitState=normalizeKnownCountryValue(data.stato_nascita||'');
+  var explicitState=resolveExactCountryValue(data.stato_nascita||'');
   if(explicitState && !isItalianCountryValue(explicitState)){
     document.getElementById('natoInItalia').value='0';
     updateBirthOriginUi();
     updateCountryFieldValue('statoNascitaEstero',explicitState);
     return;
   }
-  var foreignBirthCountry=normalizeKnownCountryValue(data.luogo_nascita||'');
+  var foreignBirthCountry=resolveExplicitCountryValue(data.luogo_nascita||'');
   if(foreignBirthCountry && !isItalianCountryValue(foreignBirthCountry)){
     document.getElementById('natoInItalia').value='0';
     updateBirthOriginUi();
@@ -2661,15 +3397,22 @@ function applyMainOcrLinkedResolutions(data){
   if(normalizeValue(data.luogo_nascita) && isBornInItaly())handleComuneFieldInput('birth');
   if(normalizeValue(data.luogo_rilascio)){
     ensureCountryOptionsLoaded().finally(function(){
-      if(isKnownForeignCountryValue(data.luogo_rilascio))handleIssuePlaceAsCountry(data.luogo_rilascio);
-      else handleComuneFieldInput('issue');
+      var currentValue=document.getElementById('luogoRilascioDocumento').value;
+      if(manualGuestFieldEdits.luogoRilascioDocumento){
+        if(isKnownForeignIssuePlaceCountryValue(currentValue))handleIssuePlaceAsCountry(currentValue);
+        else handleComuneFieldInput('issue');
+        return;
+      }
+      var trustedIssueCountry=getTrustedOcrForeignIssuePlaceCountry(data);
+      if(trustedIssueCountry)handleIssuePlaceAsCountry(trustedIssueCountry);
+      else if(!isKnownForeignIssuePlaceCountryValue(currentValue))handleComuneFieldInput('issue');
     });
   }
   if(normalizeValue(data.citta) || normalizeValue(data.provincia))scheduleResidenceCityLookup();
 }
 function applyAdditionalGuestOcrLinkedResolutions(index,data){
   var prefix='additionalGuest_'+index+'_';
-  var explicitState=normalizeKnownCountryValue(data.stato_nascita||'');
+  var explicitState=resolveExactCountryValue(data.stato_nascita||'');
   if(explicitState){
     updateCountryFieldValue(prefix+'stato_nascita',explicitState,function(){handleAdditionalGuestBirthStateChange(index);});
   }else if(!normalizeValue(document.getElementById(prefix+'stato_nascita')?.value)){
@@ -2756,12 +3499,15 @@ function createGuestFileEntry(index,file,options){
   var config=options||{};
   var storeKey=getGuestStoreKey(index);
   var numericIndex=Number(storeKey);
-  var clientId=(window.crypto&&typeof window.crypto.randomUUID==='function')
-    ? window.crypto.randomUUID()
-    : 'doc_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
+  var clientId=normalizeValue(config.clientId);
+  if(!clientId){
+    clientId=(window.crypto&&typeof window.crypto.randomUUID==='function')
+      ? window.crypto.randomUUID()
+      : 'doc_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
+  }
   return {
     clientId:clientId,
-    fileField:'guest_file_'+clientId,
+    fileField:normalizeValue(config.fileField)||('guest_file_'+clientId),
     guestScope:config.guestScope||(numericIndex===0?'main':'additional'),
     guestIndex:Number.isFinite(numericIndex)?numericIndex:0,
     name:file&&file.name?file.name:'',
@@ -2769,6 +3515,304 @@ function createGuestFileEntry(index,file,options){
     type:file&&file.type?file.type:'',
     file:file
   };
+}
+function isLocalCheckinGuestFileEntry(item){
+  return !!(item&&item.file&&item.guestScope!=='tourist_tax'&&!item.preparedUpload);
+}
+function getCheckinDocumentDraftGuestCount(draft){
+  var explicitCount=Number(draft&&draft.guestCount||0);
+  if(Number.isFinite(explicitCount)&&explicitCount>0)return Math.max(1,explicitCount);
+  var maxGuestCount=1;
+  (Array.isArray(draft&&draft.documents)?draft.documents:[]).forEach(function(entry){
+    if(!entry)return;
+    if(entry.guestScope==='additional'){
+      maxGuestCount=Math.max(maxGuestCount,Number(entry.guestIndex||0)+1);
+    }
+  });
+  return Math.max(1,maxGuestCount);
+}
+function buildCheckinDocumentDraft(){
+  var documents=[];
+  Object.keys(guestDocumentStore).forEach(function(key){
+    (guestDocumentStore[key]||[]).forEach(function(item,fileIndex){
+      if(!isLocalCheckinGuestFileEntry(item))return;
+      documents.push({
+        clientId:String(item.clientId||''),
+        fileField:String(item.fileField||('guest_file_'+String(item.clientId||''))),
+        guestScope:item.guestScope||'main',
+        guestIndex:Number.isFinite(item.guestIndex)?item.guestIndex:0,
+        displayOrder:Number(fileIndex||0),
+        name:item.name||(item.file&&item.file.name)||'documento',
+        type:normalizeValue(item.type||(item.file&&item.file.type)||'').toLowerCase()||'application/octet-stream',
+        size:Number(item.size||(item.file&&item.file.size)||0),
+        lastModified:Number(item.file&&item.file.lastModified?item.file.lastModified:Date.now()),
+        file:item.file
+      });
+    });
+  });
+  documents.sort(function(a,b){
+    var scopeA=a.guestScope==='main'?0:1;
+    var scopeB=b.guestScope==='main'?0:1;
+    if(scopeA!==scopeB)return scopeA-scopeB;
+    if(a.guestIndex!==b.guestIndex)return a.guestIndex-b.guestIndex;
+    return a.displayOrder-b.displayOrder;
+  });
+  return {
+    savedAt:Date.now(),
+    guestCount:Math.max(1,getNumeroPersone()),
+    documents:documents
+  };
+}
+async function syncCheckinDocumentDraft(){
+  var draft=buildCheckinDocumentDraft();
+  if(!draft.documents.length){
+    await clearCheckinDocumentDraftRecord();
+    return false;
+  }
+  return writeCheckinDocumentDraftRecord(draft);
+}
+function requestCheckinDocumentDraftSync(){
+  syncCheckinDocumentDraft().catch(function(error){
+    console.error(error);
+  });
+}
+function pruneGuestDocumentEntriesBeyondCount(guestCount){
+  var limit=Math.max(1,Number(guestCount)||1);
+  var changed=false;
+  Object.keys(guestDocumentStore).forEach(function(key){
+    if(String(key)===String(TOURIST_TAX_STORE_KEY))return;
+    var numericKey=Number(key);
+    if(Number.isFinite(numericKey)&&numericKey>=limit){
+      delete guestDocumentStore[key];
+      changed=true;
+    }
+  });
+  return changed;
+}
+function restoreCheckinDocumentDraftFile(documentEntry){
+  if(documentEntry&&documentEntry.file instanceof File)return documentEntry.file;
+  if(documentEntry&&documentEntry.file instanceof Blob){
+    return new File([documentEntry.file],documentEntry.name||'documento',{
+      type:normalizeValue(documentEntry.type||documentEntry.file.type||'').toLowerCase()||'application/octet-stream',
+      lastModified:Number(documentEntry.lastModified||Date.now())
+    });
+  }
+  return null;
+}
+function restoreCheckinDocumentDraftDocuments(draft){
+  Object.keys(guestDocumentStore).forEach(function(key){
+    if(String(key)!==String(TOURIST_TAX_STORE_KEY))delete guestDocumentStore[key];
+  });
+  guestDocumentStore[0]=guestDocumentStore[0]||[];
+  var restoredCount=0;
+  (Array.isArray(draft&&draft.documents)?draft.documents:[]).forEach(function(documentEntry){
+    if(!documentEntry||documentEntry.guestScope==='tourist_tax')return;
+    var storeIndex=documentEntry.guestScope==='main'?0:Number(documentEntry.guestIndex||0);
+    var restoredFile=restoreCheckinDocumentDraftFile(documentEntry);
+    if(!restoredFile)return;
+    var storeKey=getGuestStoreKey(storeIndex);
+    if(!Array.isArray(guestDocumentStore[storeKey]))guestDocumentStore[storeKey]=[];
+    guestDocumentStore[storeKey].push(createGuestFileEntry(storeIndex,restoredFile,{
+      clientId:documentEntry.clientId,
+      fileField:documentEntry.fileField,
+      guestScope:documentEntry.guestScope==='main'?'main':'additional'
+    }));
+    restoredCount+=1;
+  });
+  return restoredCount;
+}
+function buildCheckinStripeDraftGuestDocuments(documents){
+  var guestDocuments=[];
+  var storedByClientId={};
+  var seenClientIds={};
+  (Array.isArray(documents)?documents:[]).forEach(function(doc){
+    var clientId=String(doc&&doc.client_id||'').trim();
+    if(clientId)storedByClientId[clientId]=doc;
+  });
+  Object.keys(guestDocumentStore).forEach(function(key){
+    (guestDocumentStore[key]||[]).forEach(function(item,fileIndex){
+      if(!item || item.guestScope==='tourist_tax')return;
+      var clientId=String(item.clientId||'').trim();
+      var stored=storedByClientId[clientId];
+      if(!clientId || !stored)return;
+      guestDocuments.push({
+        client_id:clientId,
+        file_field:item.fileField||('guest_file_'+clientId),
+        guest_scope:item.guestScope||'main',
+        guest_index:Number.isFinite(item.guestIndex)?item.guestIndex:Number(stored.guest_index||0),
+        display_order:Number.isFinite(Number(stored.display_order))?Number(stored.display_order):fileIndex,
+        file_name:item.name||stored.file_name||'documento',
+        mime_type:normalizeValue(item.type||stored.mime_type||'').toLowerCase()||'application/octet-stream',
+        size_bytes:Number(item.size||stored.size_bytes||0),
+        storage_bucket:stored.storage_bucket||'',
+        storage_path:stored.storage_path||''
+      });
+      seenClientIds[clientId]=true;
+    });
+  });
+  Object.keys(storedByClientId).forEach(function(clientId){
+    if(seenClientIds[clientId])return;
+    var stored=storedByClientId[clientId];
+    guestDocuments.push({
+      client_id:clientId,
+      file_field:'guest_file_'+clientId,
+      guest_scope:stored&&stored.guest_scope==='main'?'main':'additional',
+      guest_index:Number(stored&&stored.guest_index||0),
+      display_order:Number(stored&&stored.display_order||0),
+      file_name:stored&&stored.file_name?stored.file_name:'documento',
+      mime_type:normalizeValue(stored&&stored.mime_type||'').toLowerCase()||'application/octet-stream',
+      size_bytes:Number(stored&&stored.size_bytes||0),
+      storage_bucket:stored&&stored.storage_bucket?stored.storage_bucket:'',
+      storage_path:stored&&stored.storage_path?stored.storage_path:''
+    });
+  });
+  guestDocuments.sort(function(a,b){
+    var scopeA=a.guest_scope==='main'?0:1;
+    var scopeB=b.guest_scope==='main'?0:1;
+    if(scopeA!==scopeB)return scopeA-scopeB;
+    if(a.guest_index!==b.guest_index)return a.guest_index-b.guest_index;
+    return a.display_order-b.display_order;
+  });
+  return guestDocuments;
+}
+function createPreparedGuestFileEntry(documentEntry){
+  var guestScope=documentEntry&&documentEntry.guest_scope==='main'?'main':'additional';
+  var guestIndex=guestScope==='main'?0:Number(documentEntry&&documentEntry.guest_index||0);
+  var clientId=String(documentEntry&&documentEntry.client_id||'').trim();
+  return {
+    clientId:clientId,
+    fileField:String(documentEntry&&documentEntry.file_field||('guest_file_'+clientId)),
+    guestScope:guestScope,
+    guestIndex:guestIndex,
+    name:String(documentEntry&&documentEntry.file_name||'documento'),
+    size:Number(documentEntry&&documentEntry.size_bytes||0),
+    type:normalizeValue(documentEntry&&documentEntry.mime_type||'').toLowerCase()||'application/octet-stream',
+    file:null,
+    preparedUpload:true,
+    restoredFromStripe:true,
+    storageBucket:String(documentEntry&&documentEntry.storage_bucket||''),
+    storagePath:String(documentEntry&&documentEntry.storage_path||'')
+  };
+}
+function restoreCheckinStripeDraftDocuments(guestDocuments){
+  Object.keys(guestDocumentStore).forEach(function(key){
+    if(String(key)!==String(TOURIST_TAX_STORE_KEY))delete guestDocumentStore[key];
+  });
+  guestDocumentStore[0]=guestDocumentStore[0]||[];
+  (Array.isArray(guestDocuments)?guestDocuments:[]).forEach(function(documentEntry){
+    var storeIndex=documentEntry&&documentEntry.guest_scope==='main'?0:Number(documentEntry&&documentEntry.guest_index||0);
+    var storeKey=getGuestStoreKey(storeIndex);
+    if(!Array.isArray(guestDocumentStore[storeKey]))guestDocumentStore[storeKey]=[];
+    guestDocumentStore[storeKey].push(createPreparedGuestFileEntry(documentEntry));
+  });
+}
+function clearPreparedCheckinDocumentEntries(options){
+  var config=options||{};
+  var changed=false;
+  Object.keys(guestDocumentStore).forEach(function(key){
+    if(!Array.isArray(guestDocumentStore[key]))return;
+    var filtered=guestDocumentStore[key].filter(function(item){ return !(item&&item.preparedUpload); });
+    if(filtered.length!==guestDocumentStore[key].length){
+      guestDocumentStore[key]=filtered;
+      changed=true;
+    }
+  });
+  if(changed || config.clearState!==false){
+    clearDirectDocumentUploadState();
+    clearCheckinStripeReturnDraft();
+  }
+  if(changed && config.render!==false){
+    for(var i=0;i<Math.max(1,getNumeroPersone());i++)renderGuestUploads(i);
+  }else if(config.render!==false){
+    updateDocumentFlowUi();
+  }
+  requestCheckinDocumentDraftSync();
+  return changed;
+}
+async function prepareCheckinStripeReturnDraftBeforeStripe(payload){
+  var draft={
+    fields:captureCheckinStripeDraftFields(),
+    currentStep:currentStep,
+    directDocumentUploadState:null,
+    guestDocuments:[]
+  };
+  var hasCheckinDocuments=Object.keys(guestDocumentStore).some(function(key){
+    return (guestDocumentStore[key]||[]).some(function(item){ return !!(item&&item.guestScope!=='tourist_tax'); });
+  });
+  if(hasCheckinDocuments && !shouldUseDocumentEmergencyFlow()){
+    var blockingFieldId=getCheckinStripeDraftPreparationFieldId(payload);
+    if(blockingFieldId){
+      throw createCheckinStripeDraftError(getCheckinStripeDraftPreparationMessage(),blockingFieldId);
+    }
+    var uploadedDocuments=await ensureDirectCheckinDocumentsUploaded(payload);
+    draft.directDocumentUploadState={
+      cacheKey:String(directDocumentUploadState.cacheKey||''),
+      uploadBatchToken:String(uploadedDocuments&&uploadedDocuments.upload_batch_token||''),
+      uploadBatchExpiresAt:String(uploadedDocuments&&uploadedDocuments.expires_at||directDocumentUploadState.uploadBatchExpiresAt||''),
+      documents:Array.isArray(uploadedDocuments&&uploadedDocuments.documents)?uploadedDocuments.documents.slice():[]
+    };
+    draft.guestDocuments=buildCheckinStripeDraftGuestDocuments(uploadedDocuments&&uploadedDocuments.documents);
+  }
+  writeCheckinStripeReturnDraft(draft);
+}
+function restoreCheckinStripeReturnDraft(){
+  if(!hasTouristTaxStripeReturnParams())return false;
+  var draft=readCheckinStripeReturnDraft();
+  if(!draft)return false;
+  var fields=draft&&draft.fields&&typeof draft.fields==='object'?draft.fields:{};
+  applyCheckinStripeDraftFieldValue('paeseResidenza',fields.paeseResidenza);
+  onPaeseChange();
+  applyCheckinStripeDraftFieldValue('numeroPersone',fields.numeroPersone||'1');
+  handleNumeroPersoneChange();
+  Object.keys(fields).forEach(function(id){
+    if(id==='paeseResidenza' || id==='numeroPersone')return;
+    applyCheckinStripeDraftFieldValue(id,fields[id]);
+  });
+  updateBirthOriginUi();
+  updatePrimaryGuestUi();
+  onPaeseChange();
+  syncTouristTaxConfirmUi();
+  updateTouristTaxMethodUi();
+  if(draft&&draft.directDocumentUploadState&&typeof draft.directDocumentUploadState==='object'){
+    directDocumentUploadState.cacheKey=String(draft.directDocumentUploadState.cacheKey||'');
+    directDocumentUploadState.uploadBatchToken=String(draft.directDocumentUploadState.uploadBatchToken||'');
+    directDocumentUploadState.uploadBatchExpiresAt=String(draft.directDocumentUploadState.uploadBatchExpiresAt||'');
+    directDocumentUploadState.documents=Array.isArray(draft.directDocumentUploadState.documents)?draft.directDocumentUploadState.documents.slice():[];
+  }
+  if(Array.isArray(draft&&draft.guestDocuments) && draft.guestDocuments.length){
+    restoreCheckinStripeDraftDocuments(draft.guestDocuments);
+  }
+  for(var i=0;i<Math.max(1,getNumeroPersone());i++)renderGuestUploads(i);
+  if(Number(draft&&draft.currentStep||1)===2){
+    buildReview();
+    goToStep(2);
+  }
+  updateSubmitButtonLockState();
+  return true;
+}
+async function restoreCheckinDocumentDraft(){
+  if(hasUploadedGuestDocuments())return false;
+  var draft=await readCheckinDocumentDraftRecord();
+  if(!draft||!Array.isArray(draft.documents)||!draft.documents.length)return false;
+  var guestCount=getCheckinDocumentDraftGuestCount(draft);
+  var guestCountField=document.getElementById('numeroPersone');
+  if(guestCountField)guestCountField.value=String(guestCount);
+  handleNumeroPersoneChange();
+  var restoredCount=restoreCheckinDocumentDraftDocuments(draft);
+  if(!restoredCount){
+    await clearCheckinDocumentDraftRecord();
+    return false;
+  }
+  clearDirectDocumentUploadState();
+  for(var i=0;i<Math.max(1,getNumeroPersone());i++)renderGuestUploads(i);
+  updateSubmitButtonLockState();
+  showToast(msg('documentsRestoredDraft'));
+  if(restoredCount!==draft.documents.length)requestCheckinDocumentDraftSync();
+  return true;
+}
+async function restoreSavedCheckinDraftState(){
+  restoreCheckinStripeReturnDraft();
+  if(!hasUploadedGuestDocuments())await restoreCheckinDocumentDraft();
 }
 function waitForGuestSubmit(ms){
   return new Promise(function(resolve){ setTimeout(resolve, ms); });
@@ -2943,15 +3987,17 @@ function buildGuestDocumentUploadEntries(){
   var entries=[];
   Object.keys(guestDocumentStore).forEach(function(key){
     (guestDocumentStore[key]||[]).forEach(function(item,fileIndex){
-      if(!item||!item.file)return;
+      if(!item || (!item.file && !item.preparedUpload))return;
       entries.push({
         client_id:item.clientId||'',
         guest_scope:item.guestScope||'main',
         guest_index:Number.isFinite(item.guestIndex)?item.guestIndex:0,
         display_order:fileIndex,
-        file_name:item.name||item.file.name||'documento',
-        mime_type:normalizeValue(item.type||item.file.type||'').toLowerCase()||'application/octet-stream',
-        size_bytes:Number(item.size||item.file.size||0)
+        file_name:item.name||(item.file&&item.file.name)||'documento',
+        mime_type:normalizeValue(item.type||(item.file&&item.file.type)||'').toLowerCase()||'application/octet-stream',
+        size_bytes:Number(item.size||(item.file&&item.file.size)||0),
+        storage_bucket:item.storageBucket||'',
+        storage_path:item.storagePath||''
       });
     });
   });
@@ -2986,20 +4032,29 @@ function getDirectDocumentUploadCacheKey(payload,entries){
     })
   });
 }
-async function requestPublicCheckinUploadTargets(payload,entries){
-  var res=await fetch('/.netlify/functions/create-public-checkin-upload-urls',{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({
-      apartment_ref:payload&&payload.apartment_ref,
-      email:payload&&payload.email,
-      telefono:payload&&payload.telefono,
-      cognome:payload&&payload.cognome,
-      data_checkin:payload&&payload.data_checkin,
-      data_checkout:payload&&payload.data_checkout,
-      document_uploads:entries
-    })
-  });
+async function requestPublicCheckinUploadTargets(payload,entries,options){
+  var requestBody={
+    apartment_ref:payload&&payload.apartment_ref,
+    email:payload&&payload.email,
+    telefono:payload&&payload.telefono,
+    cognome:payload&&payload.cognome,
+    data_checkin:payload&&payload.data_checkin,
+    data_checkout:payload&&payload.data_checkout,
+    document_uploads:entries
+  };
+  if(options&&options.existingUploadBatchToken){
+    requestBody.existing_upload_batch_token=String(options.existingUploadBatchToken||'');
+  }
+  var res;
+  try{
+    res=await fetchCheckinUploadWithRetry('/.netlify/functions/create-public-checkin-upload-urls',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(requestBody)
+    },CHECKIN_PREP_REQUEST_TIMEOUT_MS,msg('documentsUploadTimeout'),'document_upload_timeout');
+  }catch(error){
+    throw normalizeDirectDocumentUploadError(error);
+  }
   var data=await res.json().catch(function(){ return {}; });
   if(!res.ok || !data || !data.upload_batch_token || !Array.isArray(data.uploads)){
     throw new Error((data&&data.fields&&data.fields[0]&&data.fields[0].message)||data.error||t('errSending'));
@@ -3010,32 +4065,80 @@ async function uploadGuestDocumentToSignedUrl(target,file){
   var formData=new FormData();
   formData.append('cacheControl','3600');
   formData.append('',file,target&&target.file_name?target.file_name:(file&&file.name?file.name:'documento'));
-  var res=await fetch(String(target&&target.signed_url||''),{
-    method:'PUT',
-    headers:{'x-upsert':'true'},
-    body:formData
-  });
+  var res;
+  try{
+    res=await fetchCheckinUploadWithRetry(String(target&&target.signed_url||''),{
+      method:'PUT',
+      headers:{'x-upsert':'true'},
+      body:formData
+    },CHECKIN_DIRECT_UPLOAD_TIMEOUT_MS,msg('documentsUploadTimeout'),'document_upload_timeout');
+  }catch(error){
+    throw normalizeDirectDocumentUploadError(error);
+  }
   if(!res.ok){
     var rawText=await res.text().catch(function(){ return ''; });
     throw new Error(rawText||t('errSending'));
   }
 }
-async function ensureDirectCheckinDocumentsUploaded(payload){
+async function ensureDirectCheckinDocumentsUploaded(payload,options){
+  var config=options||{};
   var entries=buildGuestDocumentUploadEntries();
   if(!entries.length)return {upload_batch_token:'',documents:[]};
   var cacheKey=getDirectDocumentUploadCacheKey(payload,entries);
+  var hasPreparedEntriesWithoutFiles=entries.some(function(entry){
+    var item=findGuestDocumentEntryByClientId(entry&&entry.client_id);
+    return !!(item&&item.preparedUpload&&!item.file);
+  });
   if(directDocumentUploadState.cacheKey===cacheKey && directDocumentUploadState.uploadBatchToken && Array.isArray(directDocumentUploadState.documents) && directDocumentUploadState.documents.length===entries.length){
-    return {
-      upload_batch_token:directDocumentUploadState.uploadBatchToken,
-      documents:directDocumentUploadState.documents.slice()
-    };
+    if(hasReusableDirectDocumentUploadBatchToken()){
+      return {
+        upload_batch_token:directDocumentUploadState.uploadBatchToken,
+        expires_at:directDocumentUploadState.uploadBatchExpiresAt,
+        documents:directDocumentUploadState.documents.slice()
+      };
+    }
+    if(hasPreparedEntriesWithoutFiles){
+      var refreshedPrepared=await requestPublicCheckinUploadTargets(payload,entries,{
+        existingUploadBatchToken:directDocumentUploadState.uploadBatchToken
+      });
+      var refreshedDocuments=(refreshedPrepared.uploads||[]).map(function(entry){
+        return {
+          client_id:entry.client_id||'',
+          guest_scope:entry.guest_scope||'main',
+          guest_index:Number(entry.guest_index||0),
+          display_order:Number(entry.display_order||0),
+          file_name:entry.file_name||'',
+          mime_type:entry.mime_type||'',
+          size_bytes:Number(entry.size_bytes||0),
+          storage_bucket:entry.storage_bucket||'',
+          storage_path:entry.storage_path||''
+        };
+      });
+      directDocumentUploadState.cacheKey=cacheKey;
+      directDocumentUploadState.uploadBatchToken=String(refreshedPrepared.upload_batch_token||'');
+      directDocumentUploadState.uploadBatchExpiresAt=String(refreshedPrepared.expires_at||'');
+      directDocumentUploadState.documents=refreshedDocuments.slice();
+      return {
+        upload_batch_token:directDocumentUploadState.uploadBatchToken,
+        expires_at:directDocumentUploadState.uploadBatchExpiresAt,
+        documents:refreshedDocuments
+      };
+    }
+    clearDirectDocumentUploadState();
+  }
+  if(hasPreparedEntriesWithoutFiles){
+    clearPreparedCheckinDocumentEntries();
+    throw createCheckinStripeDraftError(getCheckinStripePreparedDocumentsExpiredMessage(),'documentFlowField');
   }
   var prepared=await requestPublicCheckinUploadTargets(payload,entries);
-  await Promise.all((prepared.uploads||[]).map(async function(target){
+  var preparedUploads=Array.isArray(prepared.uploads)?prepared.uploads:[];
+  for(var uploadIndex=0;uploadIndex<preparedUploads.length;uploadIndex++){
+    var target=preparedUploads[uploadIndex];
     var item=findGuestDocumentEntryByClientId(target&&target.client_id);
     if(!item||!item.file)throw new Error('Documento locale non trovato');
+    if(typeof config.onProgress==='function')config.onProgress(uploadIndex+1,preparedUploads.length,target);
     await uploadGuestDocumentToSignedUrl(target,item.file);
-  }));
+  }
   var documents=(prepared.uploads||[]).map(function(entry){
     return {
       client_id:entry.client_id||'',
@@ -3051,9 +4154,11 @@ async function ensureDirectCheckinDocumentsUploaded(payload){
   });
   directDocumentUploadState.cacheKey=cacheKey;
   directDocumentUploadState.uploadBatchToken=String(prepared.upload_batch_token||'');
+  directDocumentUploadState.uploadBatchExpiresAt=String(prepared.expires_at||'');
   directDocumentUploadState.documents=documents.slice();
   return {
     upload_batch_token:directDocumentUploadState.uploadBatchToken,
+    expires_at:directDocumentUploadState.uploadBatchExpiresAt,
     documents:documents
   };
 }
@@ -3071,7 +4176,7 @@ async function fetchGuestOcrResponse(images){
     var requestOptions={
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({images:images,tipo:'privato'})
+      body:JSON.stringify(Object.assign({images:images,tipo:'privato'},typeof getCheckinDocumentRequestAuthorization==='function'?getCheckinDocumentRequestAuthorization():{}))
     };
     if(controller)requestOptions.signal=controller.signal;
     var res=await fetch('/.netlify/functions/ocr',requestOptions);
@@ -3094,13 +4199,14 @@ async function submitCheckinRequestWithRetry(requestFactory,onAttempt){
     if(typeof onAttempt==='function')onAttempt(attempt);
     try{
       var requestOptions=requestFactory();
-      var res=await fetch('/.netlify/functions/submit-public-checkin',requestOptions);
+      var res=await fetchWithPublicTimeout('/.netlify/functions/submit-public-checkin',requestOptions,CHECKIN_SUBMIT_REQUEST_TIMEOUT_MS,t('errSending'),'checkin_submit_timeout');
       var contentType=String(res.headers.get('content-type')||'').toLowerCase();
       var rawText=await res.text().catch(function(){ return ''; });
       var data={};
       if(rawText){
         try{ data=JSON.parse(rawText); }catch(_error){ data={}; }
       }
+      if(res.ok && (!data || data.ok!==true || !data.record || !data.record.id))throw createPublicTimeoutError(t('errSending'),'checkin_response_unconfirmed');
       if(res.ok || !shouldRetryGuestSubmit(res.status,null) || attempt===2){
         return {res:res,data:data,rawText:rawText,contentType:contentType};
       }
@@ -3114,7 +4220,7 @@ async function submitCheckinRequestWithRetry(requestFactory,onAttempt){
   throw lastError||new Error(t('errSending'));
 }
 async function recoverRecentCheckinSubmission(payload){
-  var res=await fetch('/.netlify/functions/recover-public-checkin',{
+  var res=await fetchWithPublicTimeout('/.netlify/functions/recover-public-checkin',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({
@@ -3127,7 +4233,7 @@ async function recoverRecentCheckinSubmission(payload){
       data_checkout:payload&&payload.data_checkout,
       additional_guests:Array.isArray(payload&&payload.additional_guests)?payload.additional_guests:[]
     })
-  });
+  },CHECKIN_RECOVER_REQUEST_TIMEOUT_MS,t('errSending'),'checkin_recover_timeout');
   var data=await res.json().catch(function(){ return {}; });
   if(!res.ok || !data || data.recovered!==true || !data.record){
     return null;
@@ -3136,14 +4242,25 @@ async function recoverRecentCheckinSubmission(payload){
 }
 async function recoverRecentCheckinSubmissionWithRetry(payload){
   var lastRecovered=null;
+  var lastError=null;
   for(var attempt=0;attempt<5;attempt++){
-    lastRecovered=await recoverRecentCheckinSubmission(payload);
+    try{
+      lastRecovered=await recoverRecentCheckinSubmission(payload);
+      lastError=null;
+    }catch(error){
+      lastRecovered=null;
+      lastError=error;
+    }
     if(lastRecovered)return lastRecovered;
     if(attempt<4)await waitForGuestSubmit(600*(attempt+1));
   }
+  if(lastError)console.error(lastError);
   return null;
 }
 function showSuccessfulCheckinSubmission(data,usedEmergencyFlow){
+  clearCheckinStripeReturnDraft();
+  clearDirectDocumentUploadState();
+  clearCheckinDocumentDraftRecord().catch(function(error){ console.error(error); });
   document.getElementById('mainContent').style.display='none';
   var ss=document.getElementById('successScreen');
   ss.style.display='block';
@@ -3195,20 +4312,39 @@ function inferGuestBirthState(data){
   if(cittadinanza==='italia' || cittadinanza==='italy' || cittadinanza==='it')return getCountryDisplayValue('Italia')||'Italia';
   return '';
 }
-function applyOCRToForm(data){
-  var target=activeOCRTarget||{scope:'main',index:0};
+var manualGuestFieldEdits=Object.create(null);
+['input','change'].forEach(function(eventName){
+  document.addEventListener(eventName,function(event){
+    var field=event.target;
+    if(field && field.id && field.type!=='file')manualGuestFieldEdits[field.id]=true;
+  },true);
+});
+function preserveManualGuestEdits(data,target){
+  var next=Object.assign({},data||{});
+  var main=target.scope==='main';var prefix=main?'':'additionalGuest_'+target.index+'_';
+  var fields=main?{nome:'nome',cognome:'cognome',data_nascita:'dataNascita',sesso:'sesso',cittadinanza:'cittadinanza',tipo_documento:'tipoDocumento',numero_documento:'numeroDocumento',luogo_nascita:'luogoNascita',stato_nascita:'statoNascitaEstero',luogo_rilascio:'luogoRilascioDocumento',codice_fiscale:'cf',indirizzo:'indirizzo',cap:'cap',citta:'citta',provincia:'provincia'}:{nome:'nome',cognome:'cognome',data_nascita:'data_nascita',sesso:'sesso',cittadinanza:'cittadinanza',luogo_nascita:'luogo_nascita',stato_nascita:'stato_nascita',tipo_documento:'tipo_documento',numero_documento:'numero_documento',luogo_rilascio:'luogo_rilascio_documento'};
+  Object.keys(fields).forEach(function(key){if(manualGuestFieldEdits[prefix+fields[key]])delete next[key];});
+  var birthEdited=main?(manualGuestFieldEdits.natoInItalia||manualGuestFieldEdits.luogoNascita||manualGuestFieldEdits.statoNascitaEstero):(manualGuestFieldEdits[prefix+'luogo_nascita']||manualGuestFieldEdits[prefix+'stato_nascita']);
+  if(birthEdited){delete next.luogo_nascita;delete next.stato_nascita;}
+  return next;
+}
+function applyOCRToForm(data,ocrTarget){
+  var target=ocrTarget||activeOCRTarget||{scope:'main',index:0};
+  data=preserveManualGuestEdits(data,target);
   if(target.scope==='main'){
     updateFieldValue('nome',data.nome);
     updateFieldValue('cognome',data.cognome);
     updateFieldValue('dataNascita',data.data_nascita,updatePrimaryGuestUi);
     updateFieldValue('sesso',data.sesso);
     updateCountryFieldValue('cittadinanza',normalizeCitizenshipValue(data.cittadinanza));
+    syncResidenceCountryFromCitizenship();
     updateFieldValue('tipoDocumento',data.tipo_documento);
     updateFieldValue('numeroDocumento',data.numero_documento);
     if(normalizeValue(data.luogo_nascita))updateFieldValue('luogoNascita',data.luogo_nascita);
     if(normalizeValue(data.stato_nascita))updateCountryFieldValue('statoNascitaEstero',normalizeCitizenshipValue(data.stato_nascita));
-    if(isKnownForeignCountryValue(data.luogo_rilascio))updateCountryFieldValue('luogoRilascioDocumento',data.luogo_rilascio);
-    else updateFieldValue('luogoRilascioDocumento',data.luogo_rilascio);
+    var trustedIssueCountry=getTrustedOcrForeignIssuePlaceCountry(data);
+    if(trustedIssueCountry)updateCountryFieldValue('luogoRilascioDocumento',trustedIssueCountry);
+    else if(!isKnownForeignIssuePlaceCountryValue(data.luogo_rilascio))updateFieldValue('luogoRilascioDocumento',data.luogo_rilascio);
     updateFieldValue('cf',data.codice_fiscale);
     if(normalizeValue(data.codice_fiscale)){
       cfAutofillState.manual=true;
@@ -3235,8 +4371,9 @@ function applyOCRToForm(data){
   updateFieldValue(prefix+'tipo_documento',data.tipo_documento);
   updateFieldValue(prefix+'numero_documento',data.numero_documento);
   updateFieldValue(prefix+'luogo_nascita',data.luogo_nascita);
-  if(isKnownForeignCountryValue(data.luogo_rilascio))updateCountryFieldValue(prefix+'luogo_rilascio_documento',data.luogo_rilascio);
-  else updateFieldValue(prefix+'luogo_rilascio_documento',data.luogo_rilascio);
+  var trustedGuestIssueCountry=getTrustedOcrForeignIssuePlaceCountry(data);
+  if(trustedGuestIssueCountry)updateCountryFieldValue(prefix+'luogo_rilascio_documento',trustedGuestIssueCountry);
+  else if(!isKnownForeignIssuePlaceCountryValue(data.luogo_rilascio))updateFieldValue(prefix+'luogo_rilascio_documento',data.luogo_rilascio);
   applyAdditionalGuestOcrLinkedResolutions(target.index,data);
 }
 function setOcrStatus(scope,index,state,message){
@@ -3264,9 +4401,16 @@ function renderGuestUploads(index){
 function removeGuestFile(index,fileIndex){
   var key=getGuestStoreKey(index);
   if(!Array.isArray(guestDocumentStore[key]))return;
+  if(guestDocumentStore[key][fileIndex]&&guestDocumentStore[key][fileIndex].preparedUpload){
+    clearPreparedCheckinDocumentEntries();
+    var preparedInput=document.getElementById(index===0?'mainFileInput':'additionalGuest_'+(index-1)+'_file');
+    if(preparedInput)preparedInput.value='';
+    return;
+  }
   guestDocumentStore[key].splice(fileIndex,1);
   clearDirectDocumentUploadState();
   renderGuestUploads(index);
+  requestCheckinDocumentDraftSync();
   var input=document.getElementById(index===0?'mainFileInput':'additionalGuest_'+(index-1)+'_file');
   if(input)input.value='';
 }
@@ -3310,29 +4454,31 @@ async function handleGuestFiles(index,files){
     setOcrStatus(isMain?'main':'guest',guestIndex,'error',t('ocrErr'));
     return;
   }
+  clearPreparedCheckinDocumentEntries({render:false,clearState:true});
   guestDocumentStore[key]=(guestDocumentStore[key]||[]).concat(validated.accepted.map(function(file){ return createGuestFileEntry(index,file); }));
   clearDirectDocumentUploadState();
   renderGuestUploads(index);
-  activeOCRTarget=isMain?{scope:'main',index:0}:{scope:'guest',index:guestIndex};
+  await syncCheckinDocumentDraft();
+  var ocrTarget=isMain?{scope:'main',index:0}:{scope:'guest',index:guestIndex};
   var allFiles=(guestDocumentStore[key]||[]).map(function(item){ return item.file; }).filter(Boolean);
   var ocrReadyFiles=allFiles.filter(supportsGuestDocumentOCR);
   if(!ocrReadyFiles.length){
-    setOcrStatus(activeOCRTarget.scope,guestIndex,'success',msg('ocrFilesAttached'));
+    setOcrStatus(ocrTarget.scope,guestIndex,'success',msg('ocrFilesAttached'));
     if(currentStep===2)buildReview();
     return;
   }
-  setOcrStatus(activeOCRTarget.scope,guestIndex,'loading',t('ocrLoading'));
+  setOcrStatus(ocrTarget.scope,guestIndex,'loading',t('ocrLoading'));
   try{
     var preparedOcr=await buildGuestOcrImages(ocrReadyFiles);
     if(!preparedOcr.encoded.length)throw new Error(preparedOcr.heicFailure?'ocr_heic_conversion_failed':'ocr_prepare_failed');
     var response=await fetchGuestOcrResponse(preparedOcr.encoded);
     var merged=mergeOCRResults(Array.isArray(response)?response:[]);
-    applyOCRToForm(merged);
-    setOcrStatus(activeOCRTarget.scope,guestIndex,'success',Object.values(merged).some(function(value){return normalizeValue(value);})?msg('ocrMultiOk'):getGuestOcrNoDataMessage(ocrReadyFiles));
+    applyOCRToForm(merged,ocrTarget);
+    setOcrStatus(ocrTarget.scope,guestIndex,'success',Object.values(merged).some(function(value){return normalizeValue(value);})?msg('ocrMultiOk'):getGuestOcrNoDataMessage(ocrReadyFiles));
     if(currentStep===2)buildReview();
   }catch(err){
     console.error(err);
-    setOcrStatus(activeOCRTarget.scope,guestIndex,'success',getGuestOcrFallbackMessage(ocrReadyFiles,err));
+    setOcrStatus(ocrTarget.scope,guestIndex,'success',getGuestOcrFallbackMessage(ocrReadyFiles,err));
     if(currentStep===2)buildReview();
   }
 }
@@ -3354,7 +4500,7 @@ function collectAdditionalGuests(){
       cittadinanza:normalizeCitizenshipValue(document.getElementById('additionalGuest_'+i+'_cittadinanza')?.value),
       tipo_documento:normalizeValue(document.getElementById('additionalGuest_'+i+'_tipo_documento')?.value),
       numero_documento:normalizeValue(document.getElementById('additionalGuest_'+i+'_numero_documento')?.value),
-      luogo_rilascio_documento:normalizeKnownCountryValue(document.getElementById('additionalGuest_'+i+'_luogo_rilascio_documento')?.value)||normalizeValue(document.getElementById('additionalGuest_'+i+'_luogo_rilascio_documento')?.value),
+      luogo_rilascio_documento:resolveExplicitCountryValue(document.getElementById('additionalGuest_'+i+'_luogo_rilascio_documento')?.value)||normalizeValue(document.getElementById('additionalGuest_'+i+'_luogo_rilascio_documento')?.value),
       tipo_alloggiato:getAdditionalGuestRoleType()
     });
   }
@@ -3427,8 +4573,12 @@ function handleNumeroPersoneChange(){
   var value=parseInt(el.value||'1',10);
   if(!value||value<1)value=1;
   el.value=String(value);
+  if(pruneGuestDocumentEntriesBeyondCount(value)){
+    clearDirectDocumentUploadState();
+  }
   updatePrimaryGuestUi();
   updateDocumentFlowUi();
+  requestCheckinDocumentDraftSync();
 }
 function handleNumeroPersoneInput(){
   var el=document.getElementById('numeroPersone');
@@ -3451,6 +4601,7 @@ function handlePrimaryGuestRoleChange(){
 }
 function updatePrimaryGuestUi(){
   var count=getNumeroPersone();
+  renderedGuestCount=count;
   var singleField=document.getElementById('singleGuestRoleField');
   var multiField=document.getElementById('primaryGuestRoleField');
   if(singleField)singleField.style.display=count>1?'none':'';
@@ -3520,6 +4671,23 @@ function focusField(id){
   var el=document.getElementById(id);
   if(el&&typeof el.focus==='function')el.focus();
   else if(el&&typeof el.scrollIntoView==='function')el.scrollIntoView({behavior:'smooth',block:'center'});
+}
+
+function getCheckinServerFieldMessage(field){
+  var id=String(field&&field.field||'');
+  if(id==='cittadinanza'||(/^additionalGuest_[0-9]+_cittadinanza$/).test(id)){
+    var messages={
+      it:'Seleziona il nome completo del Paese di cittadinanza dai suggerimenti. I dati, i documenti e il pagamento verificato restano salvati: non pagare di nuovo.',
+      en:'Choose the full name of your citizenship country from the suggestions. Your details, documents and verified payment are kept: do not pay again.',
+      de:'Wählen Sie den vollständigen Namen Ihres Staatsangehörigkeitslandes aus den Vorschlägen. Ihre Daten, Dokumente und bestätigte Zahlung bleiben erhalten: Zahlen Sie nicht erneut.',
+      fr:'Choisissez le nom complet de votre pays de nationalité dans les suggestions. Vos données, documents et paiement vérifié sont conservés : ne payez pas à nouveau.',
+      es:'Selecciona el nombre completo de tu país de nacionalidad entre las sugerencias. Tus datos, documentos y pago verificado se conservan: no vuelvas a pagar.',
+      ru:'Выберите полное название страны гражданства из подсказок. Ваши данные, документы и подтверждённая оплата сохранены: не платите повторно.'
+    };
+    return messages[lang]||messages.en;
+  }
+  var message=field&&field.message||t('errSending');
+  return typeof getPublicAsyncErrorMessage==='function'?getPublicAsyncErrorMessage({message:message},t('errSending')):message;
 }
 
 function mapServerFieldId(id){
@@ -3613,12 +4781,14 @@ function validateClientData(options){
       if(!normalizeValue(document.getElementById(id).value))errors.push({id:id,msg:t('errRequired')});
     });
     var sdiValue=normalizeValue(document.getElementById('sdi').value).toUpperCase();
+    var requiresItalianSdi=false;
     if(normalizeValue(document.getElementById('piva').value)){
-      var vatCheck=classifyVatNumber(document.getElementById('piva').value);
+      var vatCheck=classifyVatNumber(document.getElementById('piva').value,{countryCode:getResidenceCountryCode()});
       if(!vatCheck.valid)errors.push({id:'piva',msg:vatCheck.kind==='it'?'Partita IVA italiana non valida':'Numero IVA/Tax ID non valido'});
-      if(vatCheck.kind==='it' && vatCheck.valid && !sdiValue)errors.push({id:'sdi',msg:'Codice SDI obbligatorio per fattura aziendale italiana'});
+      requiresItalianSdi=vatCheck.kind==='it' && vatCheck.valid;
+      if(requiresItalianSdi && !sdiValue)errors.push({id:'sdi',msg:'Codice SDI obbligatorio per fattura aziendale italiana'});
     }
-    if(sdiValue && !isValidSdi(sdiValue))errors.push({id:'sdi',msg:msg('invalidSdi')});
+    if(requiresItalianSdi && sdiValue && !isValidSdi(sdiValue))errors.push({id:'sdi',msg:msg('invalidSdi')});
     if(normalizeValue(document.getElementById('pec').value) && !isValidEmail(document.getElementById('pec').value))errors.push({id:'pec',msg:msg('invalidEmail')});
   }
 
@@ -3664,6 +4834,7 @@ function validateClientData(options){
 }
 
 async function goToStep2(){
+  syncGuestCountUiFromField();
   await ensureCriticalComuneLookupsResolved();
   var errors=validateClientData({requireDocuments:false,requireTouristTax:false});
   if(errors.length){showToast(errors[0].msg);return;}
@@ -3691,14 +4862,17 @@ function buildReview(){
   rows.push([t('travelersCount'),String(getNumeroPersone())]);
   rows.push([t('guestRole'),getNumeroPersone()>1?getPrimaryGuestRoleLabel():t('role16')]);
   rows.push([t('PAESE'),pEl.options[pEl.selectedIndex].text]);
+  var cfValue=document.getElementById('cf').value.toUpperCase();
   if(getNumeroPersone()>1){
     collectAdditionalGuests().forEach(function(guest,index){
       var birthText=isAdditionalGuestBornInItaly(index)?(guest.luogo_nascita_label||getAdditionalGuestBirthSummary(index)||guest.luogo_nascita):(guest.stato_nascita||guest.luogo_nascita);
       rows.push([t('guestLabel')+' '+(index+2)+' · '+getAdditionalGuestRoleLabel(),[guest.nome,guest.cognome,birthText].filter(Boolean).join(' · ')]);
     });
   }
+  if(italianResidence || normalizeValue(cfValue)){
+    rows.push([t('CF'),cfValue]);
+  }
   if(italianResidence){
-    rows.push([t('CF'),document.getElementById('cf').value.toUpperCase()]);
     rows.push([t('INDIRIZZO'),[document.getElementById('indirizzo').value,document.getElementById('citta').value,document.getElementById('cap').value,document.getElementById('provincia').value].filter(Boolean).join(', ')]);
   }
   if(document.getElementById('vuoiFattura').checked){
@@ -3760,7 +4934,7 @@ function buildPayload(){
   ].some(function(value){ return normalizeValue(value); });
   var payload={
     apartment_ref:getResolvedApartmentRef(),
-    source_channel_hint:isBookingTouristTaxRequired()?bookingSourceHint:'',
+    source_channel_hint:bookingSourceHint||'',
     data_checkin:document.getElementById('checkin').value,
     data_checkout:document.getElementById('checkout').value,
     lingua:lang.toUpperCase(),
@@ -3781,28 +4955,33 @@ function buildPayload(){
     cittadinanza:normalizeCitizenshipValue(document.getElementById('cittadinanza').value.trim()),
     tipo_documento:document.getElementById('tipoDocumento').value,
     numero_documento:document.getElementById('numeroDocumento').value.trim(),
-    luogo_rilascio_documento:normalizeKnownCountryValue(document.getElementById('luogoRilascioDocumento').value.trim())||document.getElementById('luogoRilascioDocumento').value.trim(),
+    luogo_rilascio_documento:resolveExplicitCountryValue(document.getElementById('luogoRilascioDocumento').value.trim())||document.getElementById('luogoRilascioDocumento').value.trim(),
     luogo_rilascio_codice:document.getElementById('luogoRilascioCodice').value.trim(),
     tipo_alloggiato:getPrimaryGuestRoleType(),
     additional_guests:numeroPersone>1?collectAdditionalGuests():[],
-    codice_fiscale:italianResidence?document.getElementById('cf').value.trim().toUpperCase():'',
-    codice_fiscale_verificato:italianResidence?validateCF():true,
+    codice_fiscale:document.getElementById('cf').value.trim().toUpperCase(),
+    codice_fiscale_verificato:italianResidence?validateCF():!normalizeValue(document.getElementById('cf').value),
     indirizzo_residenza:italianResidence?[document.getElementById('indirizzo').value.trim(),document.getElementById('citta').value.trim(),document.getElementById('cap').value.trim(),document.getElementById('provincia').value.trim().toUpperCase()].filter(Boolean).join(', '):'',
     ragione_sociale:document.getElementById('ragioneSociale').value.trim(),
     indirizzo_fatturazione:document.getElementById('indirizzoAz').value.trim(),
     piva_cliente:document.getElementById('piva').value.trim(),
-    sdi:document.getElementById('sdi').value.trim().toUpperCase(),
+    sdi:requiresItalianCompanySdi()?document.getElementById('sdi').value.trim().toUpperCase():'',
     pec:document.getElementById('pec').value.trim().toLowerCase(),
     document_upload_issue:shouldUseDocumentEmergencyFlow(),
-    document_emergency_token:shouldUseDocumentEmergencyFlow()?documentEmergencyToken:''
+    document_emergency_token:shouldUseDocumentEmergencyFlow()?documentEmergencyToken:'',
+    marketing_consent:!!(document.getElementById('marketingConsentCheck')&&document.getElementById('marketingConsentCheck').checked),
+    marketing_consent_at:new Date().toISOString()
   };
+  payload.booking_id=new URLSearchParams(location.search).get('booking_id')||'';
   if(touristTaxPayment)payload.tourist_tax_payment=touristTaxPayment;
   return payload;
 }
 
 async function submitForm(){
+  if(checkinAccessBlocked)return;
   var btn=document.getElementById('submitBtn');
   clearTopAlert();
+  syncGuestCountUiFromField();
   await ensureCriticalComuneLookupsResolved();
   var errors=validateClientData({requireDocuments:true});
   if(errors.length){showToast(errors[0].msg);return;}
@@ -3824,7 +5003,11 @@ async function submitForm(){
     var hasDocuments=hasUploadedGuestDocuments();
     var useDirectDocumentUpload=hasDocuments && shouldUseDirectCheckinDocumentUpload() && !usedEmergencyFlow;
     if(useDirectDocumentUpload){
-      var uploadedDocuments=await ensureDirectCheckinDocumentsUploaded(payload);
+      var uploadedDocuments=await ensureDirectCheckinDocumentsUploaded(payload,{
+        onProgress:function(current,total){
+          btn.textContent=getCheckinDocumentUploadProgressMessage(current,total);
+        }
+      });
       payload.document_upload_batch_token=uploadedDocuments.upload_batch_token;
       payload.document_uploads=uploadedDocuments.documents;
     }
@@ -3839,23 +5022,32 @@ async function submitForm(){
     if(!res.ok){
       if(Array.isArray(data.fields)&&data.fields.length){
         clearAllErrors();
+        if(currentStep!==1)goToStep(1);
+        if(data&&data.resolved_source_channel_hint){
+          setPublicSourceChannelHint(data.resolved_source_channel_hint);
+        }
+        var firstFieldId=mapServerFieldId(data.fields[0].field);
+        var firstFieldMessage=getCheckinServerFieldMessage(data.fields[0]);
+        if(currentStep!==1 && isTouristTaxFieldErrorId(firstFieldId))goToStep(1);
         data.fields.forEach(function(field){
           if(field&&field.field&&field.message){
-            if(field.field==='apartment_id') showTopAlert(field.message);
-            else setFieldError(mapServerFieldId(field.field),field.message);
+            var publicFieldMessage=getCheckinServerFieldMessage(field);
+            if(field.field==='apartment_id') showTopAlert(publicFieldMessage);
+            else setFieldError(mapServerFieldId(field.field),publicFieldMessage);
           }
         });
-        showTopAlert(data.fields[0].message||t('errSending'));
-        if(data.fields[0].field!=='apartment_id') focusField(mapServerFieldId(data.fields[0].field));
-        var fieldError=new Error(data.fields[0].message||t('errSending'));
+        showTopAlert(firstFieldMessage);
+        if(data.fields[0].field!=='apartment_id') focusField(firstFieldId);
+        var fieldError=new Error(firstFieldMessage);
         fieldError.recoveryDisabled=true;
+        fieldError.fieldId=firstFieldId;
         throw fieldError;
       }
       var submitErrorMessage=data.error||response.rawText||t('errSending');
       if(data&&data.detail&&!data.error){
         submitErrorMessage=data.detail;
       }
-      var submitError=new Error(submitErrorMessage);
+      var submitError=new Error(getPublicAsyncErrorMessage({message:submitErrorMessage},t('errSending')));
       submitError.recoveryDisabled=Number(res.status||0)<500;
       throw submitError;
     }
@@ -3864,7 +5056,7 @@ async function submitForm(){
     console.error(err);
     if(err&&err.fieldId){
       if(currentStep!==1 && isTouristTaxFieldErrorId(err.fieldId))goToStep(1);
-      setFieldError(mapServerFieldId(err.fieldId),err.message||t('errSending'));
+      setFieldError(mapServerFieldId(err.fieldId),getPublicAsyncErrorMessage(err,t('errSending')));
       focusField(mapServerFieldId(err.fieldId));
     }
     if(!err || err.recoveryDisabled!==true){
@@ -3880,8 +5072,9 @@ async function submitForm(){
         console.error(recoveryError);
       }
     }
-    showTopAlert(err.message||t('errSending'));
-    showToast(err.message||t('errSending'));
+    var publicSubmitErrorMessage=getPublicAsyncErrorMessage(err,t('errSending'));
+    showTopAlert(publicSubmitErrorMessage);
+    showToast(publicSubmitErrorMessage);
     btn.innerHTML=t('invia');
   }finally{
     submitRequestInFlight=false;
@@ -3909,9 +5102,12 @@ if(urlParams.get('checkout'))document.getElementById('checkout').value=urlParams
 initDateParts();
 updateBirthOriginUi();
 updatePrimaryGuestUi();
+onPaeseChange();
+// File and form restoration is sequenced by checkin-upload-retry.js before Stripe verification.
 updateBookingTouristTaxUi();
 loadTouristTaxStripeAvailability().catch(function(){});
-handleInitialTouristTaxStripeReturn().catch(function(err){ console.error(err); });
+// Completion metadata and stored payment status are loaded by checkin-upload-retry.js.
+window.checkinStripeReturnPending=true;
 ensureCountryOptionsLoaded();
 updateSubmitButtonLockState();
 document.addEventListener('input',function(e){
@@ -3931,5 +5127,9 @@ document.addEventListener('change',function(e){
   }
 });
 </script>
+<script src="/js/checkin-comuni-fallback.js?v=20261002b"></script>
+<script src="/js/checkin-upload-retry.js?v=20261111-portal-resume"></script>
+<script src="/js/checkin-payment-gate.js?v=20261111-portal-resume"></script>
+<script src="js/checkin-simplified-details.js?v=20261031-residence-address"></script>
 </body>
 </html>
