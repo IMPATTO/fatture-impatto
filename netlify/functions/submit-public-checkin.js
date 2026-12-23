@@ -539,6 +539,9 @@ function normalizePayload(body) {
     numero_persone: normalizeNumeroPersone(body.numero_persone),
     additional_guests: normalizeAdditionalGuests(body.additional_guests),
     paese_residenza: paese,
+    provincia_residenza: String(body.provincia_residenza || body.provincia || '').trim().toUpperCase().slice(0, 2),
+    comune_residenza: String(body.comune_residenza || body.citta || '').trim(),
+    stato_residenza_estero: String(body.stato_residenza_estero || '').trim(),
     vuoi_fattura: wantsInvoice,
     ragione_sociale: String(body.ragione_sociale || '').trim(),
     indirizzo_fatturazione: String(body.indirizzo_fatturazione || '').trim(),
@@ -695,6 +698,16 @@ function validatePayload(payload) {
 
     if (!payload.indirizzo_residenza) errors.push(errorField('indirizzo', 'Indirizzo obbligatorio'));
     if (!extractItalianCap(payload.indirizzo_residenza)) errors.push(errorField('cap', 'CAP italiano non valido'));
+    if (!payload.provincia_residenza) {
+      payload.provincia_residenza = extractProvinceFromResidence(payload.indirizzo_residenza);
+    }
+    if (!payload.comune_residenza) {
+      payload.comune_residenza = extractComuneFromResidence(payload.indirizzo_residenza);
+    }
+    if (!payload.provincia_residenza || !/^[A-Z]{2}$/.test(payload.provincia_residenza)) {
+      errors.push(errorField('provincia', 'Provincia di residenza obbligatoria'));
+    }
+    if (!payload.comune_residenza) errors.push(errorField('citta', 'Comune di residenza obbligatorio'));
   }
 
   if (payload.vuoi_fattura) {
@@ -798,6 +811,15 @@ async function buildInsertPayload(supabase, payload, columnSupport, storedDocume
   if (columnSupport.documenti_caricati) insertPayload.documenti_caricati = storedDocuments;
   if (columnSupport.tassa_soggiorno_pagamento) {
     insertPayload.tassa_soggiorno_pagamento = buildTouristTaxPaymentRecord(payload, storedDocuments);
+  }
+  if (columnSupport.provincia_residenza) {
+    insertPayload.provincia_residenza = isItalian ? (payload.provincia_residenza || extractProvinceFromResidence(payload.indirizzo_residenza) || null) : null;
+  }
+  if (columnSupport.comune_residenza) {
+    insertPayload.comune_residenza = isItalian ? (payload.comune_residenza || null) : null;
+  }
+  if (columnSupport.stato_residenza_estero) {
+    insertPayload.stato_residenza_estero = isItalian ? null : (payload.stato_residenza_estero || payload.paese_residenza || null);
   }
   insertPayload.dati_completi = computeGuestCompleteness(insertPayload);
 
@@ -990,6 +1012,17 @@ async function buildAdditionalGuestInsertPayloads(supabase, payload, columnSuppo
     if (columnSupport.stato_nascita_codice) childRecord.stato_nascita_codice = resolvedCodes.stato_nascita_codice || null;
     if (columnSupport.capogruppo_id) childRecord.capogruppo_id = capogruppoId;
     if (columnSupport.tag_prenotazione) childRecord.tag_prenotazione = null;
+    if (columnSupport.provincia_residenza) {
+      childRecord.provincia_residenza = payload.paese_residenza === 'IT' ? (payload.provincia_residenza || null) : null;
+    }
+    if (columnSupport.comune_residenza) {
+      childRecord.comune_residenza = payload.paese_residenza === 'IT' ? (payload.comune_residenza || null) : null;
+    }
+    if (columnSupport.stato_residenza_estero) {
+      childRecord.stato_residenza_estero = payload.paese_residenza === 'IT'
+        ? null
+        : (payload.stato_residenza_estero || payload.paese_residenza || null);
+    }
     childRecord.dati_completi = computeGuestCompleteness(childRecord);
 
     records.push(childRecord);
@@ -1204,6 +1237,9 @@ async function detectOptionalColumns(supabase) {
   const indirizzo_fatturazione = await hasColumn(supabase, 'indirizzo_fatturazione');
   const documenti_caricati = await hasColumn(supabase, 'documenti_caricati');
   const tassa_soggiorno_pagamento = await hasColumn(supabase, 'tassa_soggiorno_pagamento');
+  const provincia_residenza = await hasColumn(supabase, 'provincia_residenza');
+  const comune_residenza = await hasColumn(supabase, 'comune_residenza');
+  const stato_residenza_estero = await hasColumn(supabase, 'stato_residenza_estero');
   return {
     numero_persone,
     additional_guests,
@@ -1223,7 +1259,31 @@ async function detectOptionalColumns(supabase) {
     indirizzo_fatturazione,
     documenti_caricati,
     tassa_soggiorno_pagamento,
+    provincia_residenza,
+    comune_residenza,
+    stato_residenza_estero,
   };
+}
+
+function extractProvinceFromResidence(address) {
+  const value = String(address || '').trim().toUpperCase();
+  const paren = value.match(/\(([A-Z]{2})\)/);
+  if (paren) return paren[1];
+  const parts = value.split(',').map((part) => part.trim()).filter(Boolean);
+  const last = parts[parts.length - 1] || '';
+  if (/^[A-Z]{2}$/.test(last)) return last;
+  const trailing = last.match(/\b([A-Z]{2})$/);
+  return trailing ? trailing[1] : '';
+}
+
+function extractComuneFromResidence(address) {
+  const parts = String(address || '').split(',').map((part) => part.trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    const capIndex = parts.findIndex((part) => /^\d{5}\b/.test(part));
+    if (capIndex > 0) return parts[capIndex - 1];
+    return parts[1];
+  }
+  return '';
 }
 
 async function hasColumn(supabase, column) {

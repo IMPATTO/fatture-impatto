@@ -251,12 +251,13 @@ function splitStayAcrossMonth(checkin, checkout, monthStart, monthEndExclusive) 
   };
 }
 
-function normalizeCountry(paese_residenza, cittadinanza, regione) {
-  const rawCountry = firstNonEmpty(paese_residenza, cittadinanza, 'Non specificato');
+function normalizeCountry(paese_residenza, cittadinanza, regione, statoResidenzaEstero) {
+  const rawCountry = firstNonEmpty(paese_residenza, statoResidenzaEstero, cittadinanza, 'Non specificato');
   const country = normalizeLabel(rawCountry);
   const regionLabel = normalizeLabel(regione || '');
   const italyAliases = new Set(['ITALIA', 'ITALY', 'IT']);
-  const isItaly = italyAliases.has(country.toUpperCase());
+  const isItaly = italyAliases.has(country.toUpperCase())
+    || (!firstNonEmpty(paese_residenza) && Boolean(firstNonEmpty(regione)));
 
   if (isItaly && regionLabel) {
     return {
@@ -395,7 +396,12 @@ function buildMonthlyDataset({ apartmentId, apartmentName, config, effectiveRequ
       continue;
     }
 
-    const origin = normalizeCountry(raw.paese_residenza, raw.cittadinanza, raw.regione || raw.regione_residenza);
+    const origin = normalizeCountry(
+      raw.paese_residenza,
+      raw.cittadinanza,
+      raw.provincia_residenza || raw.regione || raw.regione_residenza,
+      raw.stato_residenza_estero
+    );
 
     const normalizedStay = {
       source_id: raw.id,
@@ -606,7 +612,7 @@ async function insertAuditLog(supabase, payload) {
     action: payload.action,
     table_name: payload.table_name,
     record_id: payload.record_id,
-    timestamp: new Date().toISOString(),
+    created_at: new Date().toISOString(),
   });
 
   if (error) {

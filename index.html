@@ -501,7 +501,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;fon
               <div class="helper-note" id="capLookupStatus" style="display:none"></div>
             </div>
             <div class="field">
-              <label><span data-t="prov">Prov.</span></label>
+              <label><span data-t="prov">Prov.</span> <span class="req">*</span></label>
               <input type="text" id="provincia" placeholder="RN" maxlength="5" oninput="markFilled(this);this.value=normalizeUpperNoSpaces(this.value).slice(0,2);scheduleResidenceCityLookup()" onchange="this.value=normalizeResidenceProvinceValue(this.value,document.getElementById('citta').value)||normalizeUpperNoSpaces(this.value).slice(0,2);markFilled(this);scheduleResidenceCityLookup()" style="text-transform:uppercase;font-family:'DM Mono',monospace">
             </div>
           </div>
@@ -3594,7 +3594,7 @@ function validateClientData(options){
   }
 
   if(italianResidence){
-    ['indirizzo','citta','cap'].forEach(function(id){
+    ['indirizzo','citta','cap','provincia'].forEach(function(id){
       if(!normalizeValue(document.getElementById(id).value))errors.push({id:id,msg:t('errRequired')});
     });
     if(normalizeValue(document.getElementById('cap').value) && !isValidCap(document.getElementById('cap').value))errors.push({id:'cap',msg:msg('invalidCap')});
@@ -3767,6 +3767,9 @@ function buildPayload(){
     tipo_cliente:hasBusinessInvoiceData?'azienda':'privato',
     vuoi_fattura:document.getElementById('vuoiFattura').checked,
     paese_residenza:paese,
+    provincia_residenza:italianResidence?document.getElementById('provincia').value.trim().toUpperCase():'',
+    comune_residenza:italianResidence?document.getElementById('citta').value.trim():'',
+    stato_residenza_estero:italianResidence?'':(document.getElementById('paeseResidenza').options[document.getElementById('paeseResidenza').selectedIndex]?.text||paese),
     numero_persone:numeroPersone,
     nome:document.getElementById('nome').value.trim(),
     cognome:document.getElementById('cognome').value.trim(),
