@@ -106,51 +106,126 @@ const OFFER_COPY = Object.freeze({
   it: {
     fallbackName: 'ospite',
     greeting: (name) => `Ciao ${name},`,
-    early: (when) => `puoi arrivare prima: Early Check-in dalle 13:00 (invece delle 15:00) per il ${when}.`,
-    late: (when) => `puoi uscire più tardi: Late Check-out fino alle 12:00 (invece delle 10:00) per il ${when}.`,
-    price: 'Costo: €25 per 2 ore in più.',
-    limit: 'I posti sono limitati: massimo 2 al giorno e solo se l\'appartamento è libero.',
-    confirm: (cutoff) => `Conferma e paga entro le 18:00 del ${cutoff}:`,
+    early: (when) => `il check-in standard del ${when} è alle 15:00. Vuoi entrare dalle 13:00? L'Early Check-in è un servizio extra da €25 (2 ore in più).`,
+    late: (when) => `il check-out standard del ${when} è alle 10:00. Vuoi restare fino alle 12:00? Il Late Check-out è un servizio extra da €25 (2 ore in più).`,
+    price: 'Costo del servizio extra: €25 per 2 ore in più.',
+    limit: 'Posti limitati: massimo 2 al giorno e solo quando l\'appartamento è libero.',
+    confirm: (cutoff) => `Conferma e paga entro le 18:00 del ${cutoff} da questo link sicuro:`,
+    confirmNoLink: (cutoff, type) => (
+      type === 'late'
+        ? `Per confermare entro le 18:00 del ${cutoff}, usa il link sicuro che ti abbiamo inviato su WhatsApp e via email. Senza conferma entro le 18:00 resta confermato il check-out standard alle 10:00.`
+        : `Per confermare entro le 18:00 del ${cutoff}, usa il link sicuro che ti abbiamo inviato su WhatsApp e via email. Senza conferma entro le 18:00 resta confermato il check-in standard alle 15:00.`
+    ),
+    afterCutoffNote: (type) => (
+      type === 'late'
+        ? 'Senza conferma entro le 18:00 resta confermato automaticamente il check-out standard alle 10:00.'
+        : 'Senza conferma entro le 18:00 resta confermato automaticamente il check-in standard alle 15:00.'
+    ),
+    emailSubject: (type) => (
+      type === 'late'
+        ? 'Late Check-out fino alle 12:00 (€25) – Il Lupo Affitta'
+        : 'Early Check-in dalle 13:00 (€25) – Il Lupo Affitta'
+    ),
     signoff: 'Il Lupo Affitta',
   },
   en: {
     fallbackName: 'guest',
     greeting: (name) => `Hello ${name},`,
-    early: (when) => `you can arrive earlier: Early Check-in from 13:00 (instead of 15:00) on ${when}.`,
-    late: (when) => `you can leave later: Late Check-out until 12:00 (instead of 10:00) on ${when}.`,
-    price: 'Price: €25 for 2 extra hours.',
-    limit: 'Places are limited: at most 2 a day, and only when the apartment is free.',
-    confirm: (cutoff) => `Confirm and pay by 18:00 on ${cutoff}:`,
+    early: (when) => `standard check-in on ${when} is at 15:00. Want to arrive from 13:00? Early Check-in is an optional €25 extra service (2 extra hours).`,
+    late: (when) => `standard check-out on ${when} is at 10:00. Want to stay until 12:00? Late Check-out is an optional €25 extra service (2 extra hours).`,
+    price: 'Extra service fee: €25 for 2 extra hours.',
+    limit: 'Limited availability: at most 2 spots a day, only when the apartment is free.',
+    confirm: (cutoff) => `Confirm and pay by 18:00 on ${cutoff} via this secure link:`,
+    confirmNoLink: (cutoff, type) => (
+      type === 'late'
+        ? `To confirm by 18:00 on ${cutoff}, use the secure link we sent you on WhatsApp and by email. Without confirmation by 18:00, standard check-out stays at 10:00.`
+        : `To confirm by 18:00 on ${cutoff}, use the secure link we sent you on WhatsApp and by email. Without confirmation by 18:00, standard check-in stays at 15:00.`
+    ),
+    afterCutoffNote: (type) => (
+      type === 'late'
+        ? 'Without confirmation by 18:00, standard check-out automatically stays at 10:00.'
+        : 'Without confirmation by 18:00, standard check-in automatically stays at 15:00.'
+    ),
+    emailSubject: (type) => (
+      type === 'late'
+        ? 'Late Check-out until 12:00 (€25) – Il Lupo Affitta'
+        : 'Early Check-in from 13:00 (€25) – Il Lupo Affitta'
+    ),
     signoff: 'Il Lupo Affitta',
   },
   de: {
     fallbackName: 'Gast',
     greeting: (name) => `Hallo ${name},`,
-    early: (when) => `Sie können früher ankommen: Early Check-in ab 13:00 Uhr (statt 15:00 Uhr) am ${when}.`,
-    late: (when) => `Sie können später abreisen: Late Check-out bis 12:00 Uhr (statt 10:00 Uhr) am ${when}.`,
-    price: 'Preis: €25 für 2 zusätzliche Stunden.',
-    limit: 'Die Plätze sind begrenzt: höchstens 2 pro Tag und nur, wenn die Wohnung frei ist.',
-    confirm: (cutoff) => `Bitte bestätigen und bezahlen Sie bis 18:00 Uhr am ${cutoff}:`,
+    early: (when) => `der reguläre Check-in am ${when} ist um 15:00 Uhr. Möchten Sie ab 13:00 Uhr einchecken? Early Check-in ist ein optionaler Zusatzservice für €25 (2 zusätzliche Stunden).`,
+    late: (when) => `der reguläre Check-out am ${when} ist um 10:00 Uhr. Möchten Sie bis 12:00 Uhr bleiben? Late Check-out ist ein optionaler Zusatzservice für €25 (2 zusätzliche Stunden).`,
+    price: 'Preis für den Zusatzservice: €25 für 2 zusätzliche Stunden.',
+    limit: 'Begrenzte Plätze: maximal 2 pro Tag und nur, wenn die Wohnung frei ist.',
+    confirm: (cutoff) => `Bestätigen und bezahlen Sie bis 18:00 Uhr am ${cutoff} über diesen sicheren Link:`,
+    confirmNoLink: (cutoff, type) => (
+      type === 'late'
+        ? `Zur Bestätigung bis 18:00 Uhr am ${cutoff} nutzen Sie den sicheren Link, den wir Ihnen per WhatsApp und E-Mail gesendet haben. Ohne Bestätigung bis 18:00 Uhr bleibt der reguläre Check-out um 10:00 Uhr.`
+        : `Zur Bestätigung bis 18:00 Uhr am ${cutoff} nutzen Sie den sicheren Link, den wir Ihnen per WhatsApp und E-Mail gesendet haben. Ohne Bestätigung bis 18:00 Uhr bleibt der reguläre Check-in um 15:00 Uhr.`
+    ),
+    afterCutoffNote: (type) => (
+      type === 'late'
+        ? 'Ohne Bestätigung bis 18:00 Uhr bleibt automatisch der reguläre Check-out um 10:00 Uhr.'
+        : 'Ohne Bestätigung bis 18:00 Uhr bleibt automatisch der reguläre Check-in um 15:00 Uhr.'
+    ),
+    emailSubject: (type) => (
+      type === 'late'
+        ? 'Late Check-out bis 12:00 Uhr (€25) – Il Lupo Affitta'
+        : 'Early Check-in ab 13:00 Uhr (€25) – Il Lupo Affitta'
+    ),
     signoff: 'Il Lupo Affitta',
   },
   fr: {
     fallbackName: 'voyageur',
     greeting: (name) => `Bonjour ${name},`,
-    early: (when) => `vous pouvez arriver plus tôt : Early Check-in dès 13:00 (au lieu de 15:00) le ${when}.`,
-    late: (when) => `vous pouvez partir plus tard : Late Check-out jusqu'à 12:00 (au lieu de 10:00) le ${when}.`,
-    price: 'Tarif : €25 pour 2 heures de plus.',
-    limit: 'Les places sont limitées : 2 maximum par jour, et seulement si l\'appartement est libre.',
-    confirm: (cutoff) => `Confirmez et payez avant 18:00 le ${cutoff} :`,
+    early: (when) => `le check-in standard du ${when} est à 15:00. Vous souhaitez arriver dès 13:00 ? L'Early Check-in est un service en option à €25 (2 heures de plus).`,
+    late: (when) => `le check-out standard du ${when} est à 10:00. Vous souhaitez rester jusqu'à 12:00 ? Le Late Check-out est un service en option à €25 (2 heures de plus).`,
+    price: 'Tarif du service en option : €25 pour 2 heures de plus.',
+    limit: 'Places limitées : 2 maximum par jour et uniquement lorsque l\'appartement est libre.',
+    confirm: (cutoff) => `Confirmez et payez avant 18:00 le ${cutoff} via ce lien sécurisé :`,
+    confirmNoLink: (cutoff, type) => (
+      type === 'late'
+        ? `Pour confirmer avant 18:00 le ${cutoff}, utilisez le lien sécurisé envoyé sur WhatsApp et par e-mail. Sans confirmation avant 18:00, le check-out standard reste fixé à 10:00.`
+        : `Pour confirmer avant 18:00 le ${cutoff}, utilisez le lien sécurisé envoyé sur WhatsApp et par e-mail. Sans confirmation avant 18:00, le check-in standard reste fixé à 15:00.`
+    ),
+    afterCutoffNote: (type) => (
+      type === 'late'
+        ? 'Sans confirmation avant 18:00, le check-out standard reste automatiquement fixé à 10:00.'
+        : 'Sans confirmation avant 18:00, le check-in standard reste automatiquement fixé à 15:00.'
+    ),
+    emailSubject: (type) => (
+      type === 'late'
+        ? 'Late Check-out jusqu\'à 12:00 (€25) – Il Lupo Affitta'
+        : 'Early Check-in dès 13:00 (€25) – Il Lupo Affitta'
+    ),
     signoff: 'Il Lupo Affitta',
   },
   es: {
     fallbackName: 'huésped',
     greeting: (name) => `Hola ${name},`,
-    early: (when) => `puede llegar antes: Early Check-in desde las 13:00 (en lugar de las 15:00) el ${when}.`,
-    late: (when) => `puede salir más tarde: Late Check-out hasta las 12:00 (en lugar de las 10:00) el ${when}.`,
-    price: 'Precio: €25 por 2 horas más.',
-    limit: 'Las plazas son limitadas: máximo 2 al día y solo si el apartamento está libre.',
-    confirm: (cutoff) => `Confirme y pague antes de las 18:00 del ${cutoff}:`,
+    early: (when) => `el check-in estándar del ${when} es a las 15:00. ¿Quiere entrar desde las 13:00? El Early Check-in es un servicio extra de €25 (2 horas más).`,
+    late: (when) => `el check-out estándar del ${when} es a las 10:00. ¿Quiere quedarse hasta las 12:00? El Late Check-out es un servicio extra de €25 (2 horas más).`,
+    price: 'Tarifa del servicio extra: €25 por 2 horas más.',
+    limit: 'Plazas limitadas: máximo 2 al día y solo cuando el apartamento está libre.',
+    confirm: (cutoff) => `Confirme y pague antes de las 18:00 del ${cutoff} desde este enlace seguro:`,
+    confirmNoLink: (cutoff, type) => (
+      type === 'late'
+        ? `Para confirmar antes de las 18:00 del ${cutoff}, use el enlace seguro que le enviamos por WhatsApp y correo electrónico. Sin confirmación antes de las 18:00 se mantiene el check-out estándar a las 10:00.`
+        : `Para confirmar antes de las 18:00 del ${cutoff}, use el enlace seguro que le enviamos por WhatsApp y correo electrónico. Sin confirmación antes de las 18:00 se mantiene el check-in estándar a las 15:00.`
+    ),
+    afterCutoffNote: (type) => (
+      type === 'late'
+        ? 'Sin confirmación antes de las 18:00 se mantiene automáticamente el check-out estándar a las 10:00.'
+        : 'Sin confirmación antes de las 18:00 se mantiene automáticamente el check-in estándar a las 15:00.'
+    ),
+    emailSubject: (type) => (
+      type === 'late'
+        ? 'Late Check-out hasta las 12:00 (€25) – Il Lupo Affitta'
+        : 'Early Check-in desde las 13:00 (€25) – Il Lupo Affitta'
+    ),
     signoff: 'Il Lupo Affitta',
   },
 });

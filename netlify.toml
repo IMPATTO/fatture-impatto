@@ -1,6 +1,11 @@
 [build.environment]
   SECRETS_SCAN_OMIT_KEYS = "SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_KEY,SUPABASE_SERVICE_ROLE_KEY,EMAIL_FROM,INTERNAL_API_KEY"
 
+# 06:00 UTC = 07:00 CET. Dichiarato in netlify.toml così i deploy CLI/API
+# non azzerano function_schedules (il solo exports.config v1 non basta).
+[functions."send-upsell-offers"]
+  schedule = "0 6 * * *"
+
 [[headers]]
   for = "/*"
   [headers.values]

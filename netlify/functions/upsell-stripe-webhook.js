@@ -7,8 +7,8 @@ const {
 const { fulfillPaidUpsell } = require('./_lib/upsell-fulfill');
 const { header, json, rawBody } = require('./_lib/upsell-http');
 const {
-  UPSELL_METADATA_KIND,
   evaluateUpsellCheckoutSession,
+  isUpsellStripeSession,
   verifyStripeWebhookSignature,
 } = require('./_lib/upsell-stripe');
 
@@ -30,7 +30,7 @@ exports.handler = async (event) => {
   const type = String(stripeEvent?.type || '');
   const session = stripeEvent?.data?.object || {};
   const metadata = session.metadata || {};
-  if (metadata.kind && metadata.kind !== UPSELL_METADATA_KIND) {
+  if (!isUpsellStripeSession(session)) {
     return json(200, { ok: true, ignored: true });
   }
 

@@ -172,6 +172,50 @@ function postSucceeded(response, payload) {
   return true;
 }
 
+function stringifyBeds24ErrorItem(item) {
+  if (item == null) return '';
+  if (typeof item === 'string') return item.trim();
+  if (typeof item === 'object') {
+    const message = item.message || item.error || item.msg || item.description;
+    if (message) return String(message).trim();
+    try {
+      return JSON.stringify(item);
+    } catch (_error) {
+      return String(item);
+    }
+  }
+  return String(item).trim();
+}
+
+function formatBeds24DeliveryError(delivery) {
+  const payload = delivery?.payload;
+  const row = Array.isArray(payload) ? payload[0] : payload;
+  const collected = [];
+  const pushErrors = (value) => {
+    if (Array.isArray(value)) {
+      value.forEach((item) => {
+        const text = stringifyBeds24ErrorItem(item);
+        if (text) collected.push(text);
+      });
+      return;
+    }
+    const text = stringifyBeds24ErrorItem(value);
+    if (text) collected.push(text);
+  };
+
+  pushErrors(row?.errors);
+  if (!collected.length) pushErrors(payload?.errors);
+  if (!collected.length && row?.error) collected.push(stringifyBeds24ErrorItem(row.error));
+  if (!collected.length && payload?.error) collected.push(stringifyBeds24ErrorItem(payload.error));
+  if (!collected.length && row?.message) collected.push(String(row.message).trim());
+  if (!collected.length && payload?.raw) collected.push(String(payload.raw).trim());
+
+  const detail = collected.filter(Boolean).join('; ').slice(0, 800);
+  const status = delivery?.status;
+  if (detail) return status ? `HTTP ${status}: ${detail}` : detail;
+  return status ? `HTTP ${status}` : 'Beds24 delivery failed';
+}
+
 async function postBooking(body) {
   return beds24Fetch('/bookings', {
     method: 'POST',
@@ -307,8 +351,10 @@ module.exports = {
   fetchBooking,
   fetchBookingsInWindow,
   fetchProperties,
+  formatBeds24DeliveryError,
   indexProperties,
   paidUpsellAttempts,
   paidUpsellInvoiceBody,
+  postSucceeded,
   sendBookingMessage,
 };
