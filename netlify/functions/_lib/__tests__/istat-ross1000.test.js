@@ -13,6 +13,7 @@ const {
   logIstatInvio,
   getMonthBounds,
   compactIdswh,
+  isValidStayRecord,
 } = require('../istat-ross1000');
 const { sendRoss1000Month } = require('../../send-istat-ross1000');
 const { groupConfigsByStructure } = require('../../auto-send-istat');
@@ -38,6 +39,7 @@ function sampleGuest(overrides = {}) {
     data_checkin: '2026-11-03',
     data_checkout: '2026-11-06',
     stato: 'CHECK_IN_COMPLETATO',
+    alloggiati_stato: 'INVIATA',
     paese_residenza: 'IT',
     provincia_residenza: 'RN',
     comune_residenza: 'Riccione',
@@ -228,6 +230,51 @@ test('sendRoss1000Month in dry-run non chiama il portale e logga DRAFT', async (
   assert.strictEqual(inserts[0].esito, 'DRAFT');
   assert.strictEqual(inserts[0].modalita, 'dry_run');
   assert.strictEqual(audits[0].action, 'ISTAT_SEND_DRY_RUN');
+  assert.match(result.body.xml, /<idswh>aaaaaaaabbbbccccdddd<\/idswh>/);
+});
+
+test('sendRoss1000Month esclude DA_INVIARE ed ERRORE dal payload', async () => {
+  const supabase = createMemorySupabase({
+    config: {
+      id: 'cfg-1',
+      apartment_id: 'apt-1',
+      attivo: true,
+      regione: 'emilia-romagna',
+      sistema: 'ross1000',
+      codice_struttura: 'U02963',
+      username: 'user',
+      password_encrypted: 'plain-password',
+      portal_url: 'https://datiturismo.regione.emilia-romagna.it/',
+    },
+    guests: [
+      sampleGuest(),
+      sampleGuest({
+        id: 'bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee',
+        nome: 'Luca',
+        alloggiati_stato: 'DA_INVIARE',
+      }),
+      sampleGuest({
+        id: 'cccccccc-bbbb-cccc-dddd-eeeeeeeeeeee',
+        nome: 'Paolo',
+        alloggiati_stato: 'ERRORE',
+      }),
+    ],
+    inserts: [],
+    audits: [],
+  });
+
+  const result = await sendRoss1000Month(supabase, {
+    apartmentId: 'apt-1',
+    year: 2026,
+    month: 11,
+    dryRun: true,
+    actorEmail: 'staff@example.com',
+  });
+
+  assert.strictEqual(result.body.dry_run, true);
+  assert.match(result.body.xml, /<nome>Mario<\/nome>/);
+  assert.doesNotMatch(result.body.xml, /<nome>Luca<\/nome>/);
+  assert.doesNotMatch(result.body.xml, /<nome>Paolo<\/nome>/);
 });
 
 test('sendRoss1000Month live logga SEND_OK oppure ERRORE', async () => {
@@ -300,6 +347,52 @@ test('idswh resta entro 20 caratteri', () => {
   assert.strictEqual(compactIdswh('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee').length, 20);
 });
 
+test('ISTAT conta solo schedine INVIATA e soggiorni non cancellati', () => {
+  assert.strictEqual(isValidStayRecord(sampleGuest()), true);
+  assert.strictEqual(isValidStayRecord(sampleGuest({ alloggiati_stato: 'DA_INVIARE' })), false);
+  assert.strictEqual(isValidStayRecord(sampleGuest({ alloggiati_stato: 'ERRORE' })), false);
+  assert.strictEqual(isValidStayRecord(sampleGuest({ alloggiati_stato: 'NON_NECESSARIA' })), false);
+  assert.strictEqual(isValidStayRecord(sampleGuest({ stato: 'ANNULLATA' })), false);
+
+  const collected = collectRoss1000Guests([
+    sampleGuest(),
+    sampleGuest({ id: 'bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee', alloggiati_stato: 'DA_INVIARE' }),
+    sampleGuest({ id: 'cccccccc-bbbb-cccc-dddd-eeeeeeeeeeee', alloggiati_stato: 'ERRORE' }),
+    sampleGuest({ id: 'dddddddd-bbbb-cccc-dddd-eeeeeeeeeeee', stato: 'ANNULLATA' }),
+  ], comuneIndex());
+  assert.strictEqual(collected.guests.length, 1);
+  assert.strictEqual(collected.guests[0].source.alloggiati_stato, 'INVIATA');
+});
+
+test('giorni senza schedine INVIATA restano movimenti vuoti', () => {
+  const xml = buildRoss1000MovimentiXml({
+    codiceStruttura: 'U02963',
+    dateFrom: '2026-11-01',
+    dateTo: '2026-11-03',
+    guests: collectRoss1000Guests([
+      sampleGuest({ alloggiati_stato: 'DA_INVIARE' }),
+    ], comuneIndex()).guests,
+  });
+  assert.strictEqual((xml.match(/<movimento>/g) || []).length, 3);
+  assert.strictEqual((xml.match(/<arrivi\/>/g) || []).length, 3);
+  assert.strictEqual((xml.match(/<partenze\/>/g) || []).length, 3);
+  assert.doesNotMatch(xml, /<arrivo>/);
+});
+
+test('auto-send-istat e dry-run restano gated e dichiarati in netlify.toml', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const rootToml = fs.readFileSync(path.join(__dirname, '../../../../netlify.toml'), 'utf8');
+  const fattDocsToml = fs.readFileSync(path.join(__dirname, '../../../../sites/fatt-docs/netlify.toml'), 'utf8');
+  const autoSend = fs.readFileSync(path.join(__dirname, '../../auto-send-istat.js'), 'utf8');
+  assert.match(rootToml, /\[functions\."auto-send-istat"\][\s\S]*schedule\s*=\s*"0 8 2 \* \*"/);
+  assert.match(fattDocsToml, /\[functions\."auto-send-istat"\][\s\S]*schedule\s*=\s*"0 8 2 \* \*"/);
+  assert.match(autoSend, /ISTAT_AUTOSEND_ENABLED|isAutoSendEnabled/);
+  assert.match(autoSend, /const dryRun = !autoSendEnabled/);
+  assert.strictEqual(isAutoSendEnabled({ ISTAT_AUTOSEND_ENABLED: 'TRUE' }), true);
+  assert.strictEqual(isAutoSendEnabled({ ISTAT_AUTOSEND_ENABLED: 'yes' }), false);
+});
+
 function createMemorySupabase({ config, guests, inserts, audits }) {
   return {
     from(table) {
@@ -342,7 +435,13 @@ function createMemorySupabase({ config, guests, inserts, audits }) {
             return;
           }
           if (table === 'ospiti_check_in') {
-            resolve({ data: guests, error: null });
+            const filtered = (guests || []).filter((guest) => {
+              if (state.filters.alloggiati_stato && guest.alloggiati_stato !== state.filters.alloggiati_stato) {
+                return false;
+              }
+              return true;
+            });
+            resolve({ data: filtered, error: null });
             return;
           }
           if (table === 'apartment_units') {

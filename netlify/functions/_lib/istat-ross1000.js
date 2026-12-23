@@ -8,6 +8,47 @@ const VALID_STAY_STATUSES = new Set([
   'BOZZA_CREATA',
   'CHECK_IN_COMPLETATO',
 ]);
+const ISTAT_ALLOGGIATI_INVIATA = 'INVIATA';
+const ROSS1000_GUEST_SELECT = [
+  'id',
+  'apartment_id',
+  'nome',
+  'cognome',
+  'sesso',
+  'data_nascita',
+  'luogo_nascita',
+  'luogo_nascita_codice',
+  'stato_nascita_codice',
+  'cittadinanza',
+  'cittadinanza_codice',
+  'tipo_alloggiato',
+  'capogruppo_id',
+  'data_checkin',
+  'data_checkout',
+  'stato',
+  'alloggiati_stato',
+  'paese_residenza',
+  'provincia_residenza',
+  'stato_residenza_estero',
+  'comune_residenza',
+  'indirizzo_residenza',
+].join(',');
+const VDA_GUEST_SELECT = [
+  'id',
+  'apartment_id',
+  'nome',
+  'cognome',
+  'data_checkin',
+  'data_checkout',
+  'stato',
+  'alloggiati_stato',
+  'paese_residenza',
+  'provincia_residenza',
+  'stato_residenza_estero',
+  'comune_residenza',
+  'indirizzo_residenza',
+  'cittadinanza',
+].join(',');
 const ROSS1000_SYSTEMS = new Set(['ross1000', 'istrice_ross1000']);
 const REGION_ENDPOINTS = {
   'emilia-romagna': 'https://datiturismo.regione.emilia-romagna.it/ws/checkinV2',
@@ -161,14 +202,23 @@ function isIsoDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '').slice(0, 10));
 }
 
+function isAlloggiatiInviata(raw) {
+  return String(raw?.alloggiati_stato || '').trim().toUpperCase() === ISTAT_ALLOGGIATI_INVIATA;
+}
+
 function isValidStayRecord(raw) {
   if (!raw || !raw.apartment_id) return false;
   if (!raw.data_checkin) return false;
+  if (!isAlloggiatiInviata(raw)) return false;
   if (raw.stato && !VALID_STAY_STATUSES.has(raw.stato)) return false;
   if (raw.scartato || raw.deleted || raw.annullato) return false;
   const skipStates = ['SCARTATA', 'ANNULLATA', 'RIFIUTATA', 'TEST', 'DUPLICATO'];
   if (skipStates.includes(String(raw.stato || '').toUpperCase())) return false;
   return true;
+}
+
+function applyIstatInviataFilter(query) {
+  return query.eq('alloggiati_stato', ISTAT_ALLOGGIATI_INVIATA);
 }
 
 function isItalyResidence(row) {
@@ -766,6 +816,9 @@ module.exports = {
   ITALIA_CODE,
   PRODOTTO,
   VALID_STAY_STATUSES,
+  ISTAT_ALLOGGIATI_INVIATA,
+  ROSS1000_GUEST_SELECT,
+  VDA_GUEST_SELECT,
   ROSS1000_SYSTEMS,
   REGION_ENDPOINTS,
   isRoss1000Config,
@@ -779,7 +832,9 @@ module.exports = {
   compactDate,
   compactIdswh,
   escapeXml,
+  isAlloggiatiInviata,
   isValidStayRecord,
+  applyIstatInviataFilter,
   resolveProvenance,
   resolveResidenceCountry,
   collectRoss1000Guests,

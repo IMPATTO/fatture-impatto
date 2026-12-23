@@ -5,3 +5,7 @@
 
 [functions]
   directory = "dist/fatt-docs/netlify/functions"
+
+# 08:00 UTC del giorno 2. Live send solo se ISTAT_AUTOSEND_ENABLED=true.
+[functions."auto-send-istat"]
+  schedule = "0 8 2 * *"

@@ -6,6 +6,12 @@
 [functions."send-upsell-offers"]
   schedule = "0 6 * * *"
 
+# 08:00 UTC del giorno 2 = invio mensile ISTAT/ROSS1000 del mese precedente.
+# Resta in dry-run finche ISTAT_AUTOSEND_ENABLED non e esattamente "true".
+# Dichiarato qui perche fatture-documenti-impatto legge il netlify.toml di root.
+[functions."auto-send-istat"]
+  schedule = "0 8 2 * *"
+
 [[headers]]
   for = "/*"
   [headers.values]

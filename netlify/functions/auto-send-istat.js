@@ -11,7 +11,7 @@ const DEFAULT_SUPABASE_URL = 'https://tysxeikqbgebpfyblgeb.supabase.co';
 const SYSTEM_AUTO_SEND_ACTOR = 'system@auto-send-istat';
 
 exports.config = {
-  schedule: '0 6 2 * *',
+  schedule: '0 8 2 * *',
 };
 
 function normalizeSupabaseUrl(value) {
