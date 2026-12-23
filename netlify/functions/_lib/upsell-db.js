@@ -192,10 +192,89 @@ function newClaimToken() {
   return crypto.randomUUID();
 }
 
+
+async function listOptedOutBookingIds(supabase) {
+  try {
+    const { data, error } = await supabase
+      .from('upsell_guest_optouts')
+      .select('beds24_booking_id');
+    if (error) {
+      if (/does not exist|schema cache/i.test(String(error.message || ''))) return new Set();
+      throw error;
+    }
+    return new Set((data || []).map((row) => String(row.beds24_booking_id || '').trim()).filter(Boolean));
+  } catch (error) {
+    console.warn('[upsell-db] listOptedOutBookingIds fallback:', error.message);
+    return new Set();
+  }
+}
+
+async function lookupGuestContacts(supabase, bookingIds) {
+  const ids = [...new Set((bookingIds || []).map((id) => String(id || '').trim()).filter(Boolean))];
+  const map = new Map();
+  if (!ids.length) return map;
+  try {
+    const { data, error } = await supabase
+      .from('guest_registry')
+      .select('beds24_booking_id, phone, email, email_is_platform_alias')
+      .in('beds24_booking_id', ids);
+    if (error) {
+      console.warn('[upsell-db] lookupGuestContacts fallback:', error.message);
+      return map;
+    }
+    (data || []).forEach((row) => {
+      const id = String(row.beds24_booking_id || '').trim();
+      if (!id) return;
+      map.set(id, {
+        phone: String(row.phone || '').trim(),
+        email: row.email_is_platform_alias ? '' : String(row.email || '').trim(),
+      });
+    });
+  } catch (error) {
+    console.warn('[upsell-db] lookupGuestContacts error:', error.message);
+  }
+  return map;
+}
+
+async function enqueueGuestWhatsAppOffer(supabase, input) {
+  try {
+    const { data, error } = await supabase
+      .from('upsell_guest_whatsapp_queue')
+      .upsert(
+        {
+          dispatch_id: input.dispatchId || null,
+          beds24_booking_id: String(input.bookingId || ''),
+          offer_type: input.offerType,
+          target_date: input.targetDate,
+          phone: String(input.phone || '').trim(),
+          guest_name: String(input.guestName || '').trim(),
+          message: String(input.message || ''),
+          offer_url: String(input.offerUrl || ''),
+          status: 'pending',
+        },
+        { onConflict: 'beds24_booking_id,offer_type,target_date', ignoreDuplicates: true },
+      )
+      .select('id')
+      .maybeSingle();
+    if (error) {
+      if (/does not exist|schema cache/i.test(String(error.message || ''))) {
+        return { ok: false, skipped: true, reason: 'whatsapp_queue_table_missing' };
+      }
+      return { ok: false, skipped: false, error: error.message };
+    }
+    return { ok: true, id: data?.id || null };
+  } catch (error) {
+    return { ok: false, skipped: false, error: error.message };
+  }
+}
+
 module.exports = {
   attachUpsellStripeSession,
   claimUpsellDispatch,
   completeUpsellDispatch,
+  enqueueGuestWhatsAppOffer,
+  listOptedOutBookingIds,
+  lookupGuestContacts,
   confirmUpsellPayment,
   countWhatsAppAlerts,
   enqueueWhatsAppAlerts,

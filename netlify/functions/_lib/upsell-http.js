@@ -85,6 +85,23 @@ function resolvePortalBaseUrl(event) {
   return `${proto}://${host}`.replace(/\/+$/, '');
 }
 
+function bookingLinksAllowed() {
+  return ['1', 'true', 'yes', 'on'].includes(
+    String(process.env.UPSELL_BOOKING_LINKS_ENABLED || '').trim().toLowerCase(),
+  );
+}
+
+function excludedBookingIds() {
+  const raw = String(process.env.UPSELL_EXCLUDED_BOOKING_IDS || '').trim();
+  if (!raw) return new Set();
+  return new Set(
+    raw
+      .split(/[\s,;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean),
+  );
+}
+
 function readBoolean(value) {
   return ['1', 'true', 'yes', 'on'].includes(String(value || '').trim().toLowerCase());
 }
@@ -92,6 +109,8 @@ function readBoolean(value) {
 module.exports = {
   CORS,
   autosendEnabled,
+  bookingLinksAllowed,
+  excludedBookingIds,
   header,
   internalAuthorized,
   isPlatformSchedule,

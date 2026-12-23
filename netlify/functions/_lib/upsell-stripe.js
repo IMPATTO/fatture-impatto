@@ -121,6 +121,11 @@ async function retrieveUpsellCheckoutSession({ secretKey = stripeSecretKey(), se
   return parseStripeResponse(response);
 }
 
+function isUpsellStripeSession(session) {
+  const metadata = session?.metadata && typeof session.metadata === 'object' ? session.metadata : {};
+  return String(metadata.kind || '') === UPSELL_METADATA_KIND;
+}
+
 function evaluateUpsellCheckoutSession(session, expected, lang) {
   const metadata = session?.metadata && typeof session.metadata === 'object' ? session.metadata : {};
   const currency = String(session?.currency || '').trim().toLowerCase();
@@ -180,6 +185,7 @@ module.exports = {
   UPSELL_METADATA_KIND,
   createUpsellCheckoutSession,
   evaluateUpsellCheckoutSession,
+  isUpsellStripeSession,
   retrieveUpsellCheckoutSession,
   stripeSecretKey,
   stripeWebhookSecret,

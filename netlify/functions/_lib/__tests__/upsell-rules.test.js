@@ -1,6 +1,12 @@
 const assert = require('assert');
 const crypto = require('crypto');
-const { paidUpsellAttempts, paidUpsellInvoiceBody } = require('../upsell-beds24');
+const {
+  formatBeds24DeliveryError,
+  paidUpsellAttempts,
+  paidUpsellInvoiceBody,
+  postSucceeded,
+} = require('../upsell-beds24');
+const { bookingLinksAllowed } = require('../upsell-http');
 const {
   SUPPORTED_LANGS,
   appendOfferLang,
@@ -12,8 +18,10 @@ const {
 } = require('../upsell-i18n');
 const { signUpsellToken, verifyUpsellToken } = require('../upsell-token');
 const {
+  UPSELL_METADATA_KIND,
   createUpsellCheckoutSession,
   evaluateUpsellCheckoutSession,
+  isUpsellStripeSession,
   verifyStripeWebhookSignature,
 } = require('../upsell-stripe');
 const {
@@ -24,7 +32,12 @@ const {
   assessUpsellBooking,
   beds24FlagText,
   beds24TimePatch,
+  buildGuestOfferEmailSubject,
   buildGuestOfferMessage,
+  hasSameDayTurnover,
+  isBookingComChannel,
+  isDirectChannel,
+  isUpsellOptedOut,
   buildStaffWhatsAppMessage,
   classifyUpsellZone,
   cutoffInstant,
@@ -38,6 +51,7 @@ const {
   romeIsoDate,
   timeAlreadyApplied,
 } = require('../upsell-rules');
+const { isRealGuestEmail } = require('../upsell-email');
 
 const tests = [];
 
@@ -570,6 +584,7 @@ test('send-upsell-offers-run è il wrapper HTTP non schedulato', () => {
   const path = require('path');
   const wrapper = fs.readFileSync(path.join(__dirname, '../../send-upsell-offers-run.js'), 'utf8');
   const scheduled = fs.readFileSync(path.join(__dirname, '../../send-upsell-offers.js'), 'utf8');
+  const toml = fs.readFileSync(path.join(__dirname, '../../../../netlify.toml'), 'utf8');
   assert.ok(wrapper.includes("require('./send-upsell-offers')"));
   assert.ok(wrapper.includes('exports.handler'));
   assert.ok(wrapper.includes('x-internal-key'));
@@ -578,6 +593,9 @@ test('send-upsell-offers-run è il wrapper HTTP non schedulato', () => {
   assert.ok(scheduled.includes('internalAuthorized'));
   assert.ok(/exports\.config\s*=/.test(scheduled));
   assert.ok(scheduled.includes('schedule: SCHEDULE'));
+  assert.ok(scheduled.includes("const SCHEDULE = '0 6 * * *'"));
+  assert.ok(toml.includes('[functions."send-upsell-offers"]'));
+  assert.ok(/\[functions\."send-upsell-offers"\][\s\S]*schedule\s*=\s*"0 6 \* \* \*"/.test(toml));
 });
 
 test('la firma del webhook Stripe accetta solo il payload originale', () => {
@@ -590,6 +608,265 @@ test('la firma del webhook Stripe accetta solo il payload originale', () => {
   assert.strictEqual(verifyStripeWebhookSignature(`${payload} `, header, secret), false);
   assert.strictEqual(verifyStripeWebhookSignature(payload, `t=${timestamp},v1=00`, secret), false);
   assert.strictEqual(verifyStripeWebhookSignature(payload, `t=${timestamp - 3600},v1=${signature}`, secret), false);
+});
+
+test('Booking.com senza link: zero URL, prezzo €25 in prima riga e stile Borzacchiello in 5 lingue', () => {
+  const offerUrl = 'https://upsell.illupoaffitta.com/upsell.html?t=abc.def';
+  const forbiddenBorzacchiello = /(mi scusi|scusa|mi dispiace|purtroppo|spiacente|disturbo|non esiti|non si preoccupi)/i;
+  SUPPORTED_LANGS.forEach((lang) => {
+    ['early', 'late'].forEach((offerType) => {
+      const msg = buildGuestOfferMessage({
+        firstName: 'Inna',
+        offerType,
+        targetDate: '2026-12-23',
+        offerUrl,
+        lang,
+        includeLink: false,
+      });
+      assert.ok(!/https?:\/\//i.test(msg), `nessun URL consentito (${lang} ${offerType})`);
+      assert.ok(!msg.includes('upsell.illupoaffitta.com'), `nessun dominio consentito (${lang} ${offerType})`);
+      assert.ok(!msg.includes('buy.stripe.com'), `nessun link Stripe consentito (${lang} ${offerType})`);
+      const firstBodyLine = msg.split('\n').filter((line) => line.trim())[1] || '';
+      assert.ok(firstBodyLine.includes('€25'), `prezzo €25 nella prima riga utile (${lang} ${offerType}): ${firstBodyLine}`);
+      assert.ok(firstBodyLine.includes(offerType === 'late' ? '10:00' : '15:00'));
+      assert.ok(firstBodyLine.includes(offerType === 'late' ? '12:00' : '13:00'));
+      assert.ok(msg.includes('WhatsApp'), `riferimento WhatsApp presente (${lang} ${offerType})`);
+      assert.ok(msg.includes('18:00'), `cut-off 18:00 presente (${lang} ${offerType})`);
+      if (lang === 'it') {
+        assert.ok(!forbiddenBorzacchiello.test(msg), `rispetta regole Borzacchiello: ${msg}`);
+      }
+      const subject = buildGuestOfferEmailSubject({ offerType, lang });
+      assert.ok(subject.includes('€25'));
+    });
+  });
+});
+
+test('riconoscimento canale Booking.com vs Diretta/API e filtro email alias', () => {
+  assert.strictEqual(isBookingComChannel({ channel: 'Booking.com' }), true);
+  assert.strictEqual(isBookingComChannel({ referer: 'Booking.com' }), true);
+  assert.strictEqual(isBookingComChannel({ channel: 'Airbnb' }), false);
+  assert.strictEqual(isDirectChannel({ channel: 'API' }), true);
+  assert.strictEqual(isDirectChannel({ referer: 'API' }), true);
+  assert.strictEqual(isDirectChannel({ channel: 'API', referer: 'API' }), true);
+  assert.strictEqual(isDirectChannel({ apiSource: 'API' }), true);
+  assert.strictEqual(isDirectChannel({ referer: 'Diretta' }), true);
+  assert.strictEqual(isDirectChannel({}), true);
+  assert.strictEqual(isDirectChannel({ channel: '', referer: '', apiSource: '' }), true);
+  assert.strictEqual(isDirectChannel({ channel: 'unknown-pms' }), true);
+  assert.strictEqual(isDirectChannel({ channel: 'Booking.com' }), false);
+  assert.strictEqual(isDirectChannel({ channel: 'Airbnb' }), false);
+  assert.strictEqual(isDirectChannel({ referer: 'Expedia' }), false);
+
+  assert.strictEqual(isRealGuestEmail('innafilina@gmail.com'), true);
+  assert.strictEqual(isRealGuestEmail('ifilin.792943@guest.booking.com'), false);
+  assert.strictEqual(isRealGuestEmail('abc@guest.airbnb.com'), false);
+  assert.strictEqual(isRealGuestEmail(''), false);
+});
+
+test('opt-out singolo da nota Beds24 (#no-upsell / flagText) o lista esclusi', () => {
+  const baseBooking = {
+    id: '97586671',
+    propertyId: '324764',
+    roomId: '674231',
+    unitId: '1',
+    status: 'new',
+    arrival: '2026-12-14',
+    departure: '2026-12-23',
+  };
+  const now = new Date('2026-12-22T06:01:00Z');
+
+  assert.strictEqual(isUpsellOptedOut({ ...baseBooking, notes: 'Ospite VIP #no-upsell' }), true);
+  assert.strictEqual(isUpsellOptedOut({ ...baseBooking, flagText: 'NO_UPSELL' }), true);
+  assert.strictEqual(isUpsellOptedOut(baseBooking, new Set(['97586671'])), true);
+  assert.strictEqual(isUpsellOptedOut(baseBooking, new Set(['11111111'])), false);
+
+  const optedOutByNote = assessUpsellBooking({
+    booking: { ...baseBooking, notes: 'Non proporre: #no-upsell' },
+    offerType: 'late',
+    now,
+    romeToday: '2026-12-22',
+    reservations: [],
+  });
+  assert.strictEqual(optedOutByNote.ok, false);
+  assert.strictEqual(optedOutByNote.code, 'opted_out');
+
+  const optedOutBySet = assessUpsellBooking({
+    booking: baseBooking,
+    offerType: 'late',
+    now,
+    romeToday: '2026-12-22',
+    reservations: [],
+    optedOutBookingIds: new Set(['97586671']),
+  });
+  assert.strictEqual(optedOutBySet.ok, false);
+  assert.strictEqual(optedOutBySet.code, 'opted_out');
+});
+
+test('turnover in giornata sulla stessa unità blocca late check-out ed early check-in', () => {
+  const departing = {
+    id: '1001',
+    propertyId: '324764',
+    roomId: '674231',
+    unitId: '1',
+    status: 'new',
+    arrival: '2026-12-20',
+    departure: '2026-12-23',
+  };
+  const arrivingSameUnit = {
+    id: '1002',
+    propertyId: '324764',
+    roomId: '674231',
+    unitId: '1',
+    status: 'confirmed',
+    arrival: '2026-12-23',
+    departure: '2026-12-26',
+  };
+  const arrivingOtherUnit = {
+    id: '1003',
+    propertyId: '324764',
+    roomId: '674231',
+    unitId: '2',
+    status: 'confirmed',
+    arrival: '2026-12-23',
+    departure: '2026-12-26',
+  };
+  const now = new Date('2026-12-22T06:01:00Z');
+
+  assert.strictEqual(
+    hasSameDayTurnover({ booking: departing, offerType: 'late', targetDate: '2026-12-23', allBookings: [departing, arrivingSameUnit] }),
+    true,
+  );
+  assert.strictEqual(
+    hasSameDayTurnover({ booking: departing, offerType: 'late', targetDate: '2026-12-23', allBookings: [departing, arrivingOtherUnit] }),
+    false,
+  );
+
+  const blockedLate = assessUpsellBooking({
+    booking: departing,
+    offerType: 'late',
+    now,
+    romeToday: '2026-12-22',
+    reservations: [],
+    allBookings: [departing, arrivingSameUnit],
+  });
+  assert.strictEqual(blockedLate.ok, false);
+  assert.strictEqual(blockedLate.code, 'same_day_turnover');
+
+  const blockedEarly = assessUpsellBooking({
+    booking: arrivingSameUnit,
+    offerType: 'early',
+    now,
+    romeToday: '2026-12-22',
+    reservations: [],
+    allBookings: [departing, arrivingSameUnit],
+  });
+  assert.strictEqual(blockedEarly.ok, false);
+  assert.strictEqual(blockedEarly.code, 'same_day_turnover');
+
+  const allowedLate = assessUpsellBooking({
+    booking: departing,
+    offerType: 'late',
+    now,
+    romeToday: '2026-12-22',
+    reservations: [],
+    allBookings: [departing, arrivingOtherUnit],
+  });
+  assert.strictEqual(allowedLate.ok, true);
+  assert.strictEqual(allowedLate.code, 'available');
+});
+
+test('UPSELL_BOOKING_LINKS_ENABLED resta spento di default', () => {
+  const previous = process.env.UPSELL_BOOKING_LINKS_ENABLED;
+  delete process.env.UPSELL_BOOKING_LINKS_ENABLED;
+  assert.strictEqual(bookingLinksAllowed(), false);
+  process.env.UPSELL_BOOKING_LINKS_ENABLED = '';
+  assert.strictEqual(bookingLinksAllowed(), false);
+  process.env.UPSELL_BOOKING_LINKS_ENABLED = 'false';
+  assert.strictEqual(bookingLinksAllowed(), false);
+  process.env.UPSELL_BOOKING_LINKS_ENABLED = 'true';
+  assert.strictEqual(bookingLinksAllowed(), true);
+  if (previous == null) delete process.env.UPSELL_BOOKING_LINKS_ENABLED;
+  else process.env.UPSELL_BOOKING_LINKS_ENABLED = previous;
+});
+
+test('Beds24 HTTP 201 con success:false espone gli errori reali, non solo lo status', () => {
+  const payload = [{
+    success: false,
+    errors: [{ message: 'This booking has no message thread' }],
+  }];
+  assert.strictEqual(postSucceeded({ ok: true, status: 201 }, payload), false);
+  const formatted = formatBeds24DeliveryError({ ok: false, status: 201, payload });
+  assert.ok(formatted.includes('This booking has no message thread'), formatted);
+  assert.ok(formatted.includes('201'), formatted);
+  assert.notStrictEqual(formatted, 'HTTP 201');
+
+  const nested = formatBeds24DeliveryError({
+    status: 201,
+    payload: { errors: ['No OTA messaging channel'] },
+  });
+  assert.ok(nested.includes('No OTA messaging channel'), nested);
+
+  const sender = require('fs').readFileSync(
+    require('path').join(__dirname, '../../send-upsell-offers.js'),
+    'utf8',
+  );
+  assert.ok(sender.includes('formatBeds24DeliveryError'));
+  assert.ok(sender.includes('isDirectChannel'));
+  assert.ok(!sender.includes('errors.push(`ota:HTTP ${delivery.status}`)'));
+});
+
+test('il webhook Stripe ignora sessioni non upsell anche senza metadata.kind', async () => {
+  assert.strictEqual(isUpsellStripeSession({ metadata: { kind: UPSELL_METADATA_KIND } }), true);
+  assert.strictEqual(isUpsellStripeSession({ metadata: {} }), false);
+  assert.strictEqual(isUpsellStripeSession({}), false);
+  assert.strictEqual(isUpsellStripeSession({ metadata: { kind: 'tourist_tax' } }), false);
+
+  const previousSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = 'whsec_upsell_test';
+  const webhook = require('../../upsell-stripe-webhook');
+  const source = require('fs').readFileSync(
+    require('path').join(__dirname, '../../upsell-stripe-webhook.js'),
+    'utf8',
+  );
+  assert.ok(source.includes('isUpsellStripeSession'));
+  assert.ok(!source.includes('metadata.kind && metadata.kind !== UPSELL_METADATA_KIND'));
+
+  async function postEvent(session) {
+    const payload = JSON.stringify({
+      id: `evt_${Math.random().toString(16).slice(2)}`,
+      type: 'checkout.session.completed',
+      data: { object: session },
+    });
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = crypto
+      .createHmac('sha256', 'whsec_upsell_test')
+      .update(`${timestamp}.${payload}`)
+      .digest('hex');
+    return webhook.handler({
+      httpMethod: 'POST',
+      headers: { 'stripe-signature': `t=${timestamp},v1=${signature}` },
+      body: payload,
+    });
+  }
+
+  const missingKind = await postEvent({
+    id: 'cs_tax',
+    metadata: { booking_id: '1' },
+    payment_status: 'paid',
+    status: 'complete',
+  });
+  assert.strictEqual(missingKind.statusCode, 200);
+  assert.deepStrictEqual(JSON.parse(missingKind.body), { ok: true, ignored: true });
+
+  const otherKind = await postEvent({
+    id: 'cs_other',
+    metadata: { kind: 'public_tourist_tax' },
+  });
+  assert.strictEqual(otherKind.statusCode, 200);
+  assert.deepStrictEqual(JSON.parse(otherKind.body), { ok: true, ignored: true });
+
+  if (previousSecret == null) delete process.env.STRIPE_WEBHOOK_SECRET;
+  else process.env.STRIPE_WEBHOOK_SECRET = previousSecret;
 });
 
 (async () => {
@@ -609,3 +886,4 @@ test('la firma del webhook Stripe accetta solo il payload originale', () => {
   console.log(`\n${passed} passati, ${failed} falliti`);
   process.exit(failed ? 1 : 0);
 })();
+

@@ -1,20 +1,39 @@
 /**
  * Invio programmato delle offerte Early Check-in (~48h prima, con recupero
  * il giorno prima) e Late Check-out (mattina del giorno prima della partenza).
- * Resta fermo finché UPSELL_AUTOSEND_ENABLED non è true.
- * Un invio di prova di una sola prenotazione richiede x-internal-key e confirm=1.
+ *
+ * Regole operative (approvate 22/12/2026):
+ * - Link sicuro solo su WhatsApp ed email (zero URL in chat Booking.com finché
+ *   UPSELL_BOOKING_LINKS_ENABLED non è true dopo whitelist dominio su Extranet).
+ * - Su Booking.com testo pulito con prezzo €25 e orario standard in prima riga.
+ * - Un solo invio per prenotazione/tipo/data, solo se l'appartamento è libero
+ *   (nessun turnover in giornata sulla stessa unità), zero solleciti dopo le 18:00.
+ * - Opt-out singolo via nota Beds24 (#no-upsell), tabella upsell_guest_optouts
+ *   o env UPSELL_EXCLUDED_BOOKING_IDS.
  */
 
-const { fetchBooking, fetchBookingsInWindow, fetchProperties, sendBookingMessage } = require('./_lib/upsell-beds24');
+const {
+  fetchBooking,
+  fetchBookingsInWindow,
+  fetchProperties,
+  formatBeds24DeliveryError,
+  sendBookingMessage,
+} = require('./_lib/upsell-beds24');
 const {
   claimUpsellDispatch,
   completeUpsellDispatch,
+  enqueueGuestWhatsAppOffer,
   expireUpsellHolds,
+  listOptedOutBookingIds,
   listReservationsForDates,
+  lookupGuestContacts,
   requireSupabaseAdmin,
 } = require('./_lib/upsell-db');
+const { isRealGuestEmail, sendUpsellOfferEmail } = require('./_lib/upsell-email');
 const {
   autosendEnabled,
+  bookingLinksAllowed,
+  excludedBookingIds,
   internalAuthorized,
   isPlatformSchedule,
   json,
@@ -26,7 +45,10 @@ const { appendOfferLang, detectGuestLanguage } = require('./_lib/upsell-i18n');
 const {
   addIsoDays,
   assessUpsellBooking,
+  buildGuestOfferEmailSubject,
   buildGuestOfferMessage,
+  isBookingComChannel,
+  isDirectChannel,
   romeIsoDate,
 } = require('./_lib/upsell-rules');
 const { signUpsellToken } = require('./_lib/upsell-token');
@@ -73,12 +95,21 @@ exports.handler = async (event) => {
     const now = new Date();
     const today = romeIsoDate(now);
     const baseUrl = resolvePortalBaseUrl(event);
-    const indexed = await fetchProperties();
-    const bookings = await loadCandidateBookings({ today, singleBookingId });
+    const allowBookingLinks = bookingLinksAllowed();
+    const [indexed, { candidates: bookings, allBookings }, dbOptOuts] = await Promise.all([
+      fetchProperties(),
+      loadCandidateBookings({ today, singleBookingId }),
+      listOptedOutBookingIds(supabase),
+    ]);
+    const optedOutBookingIds = new Set([...dbOptOuts, ...excludedBookingIds()]);
     const types = singleType ? [singleType] : ['early', 'late'];
     const dates = collectDates(bookings, types);
     await expireKnownHolds(supabase, dates);
-    const reservations = (await listReservationsForDates(supabase, dates)).map(mapReservation);
+    const [reservationsRaw, guestContacts] = await Promise.all([
+      listReservationsForDates(supabase, dates),
+      lookupGuestContacts(supabase, bookings.map((b) => b.id)),
+    ]);
+    const reservations = reservationsRaw.map(mapReservation);
 
     const preview = [];
     let sent = 0;
@@ -92,18 +123,30 @@ exports.handler = async (event) => {
           now,
           romeToday: today,
           reservations,
+          allBookings,
+          optedOutBookingIds,
           ignoreWindow: ignoreWindow && singleBookingId === String(booking.id),
         });
         const propertyName = indexed.properties.get(String(booking.propertyId || '')) || '';
         const roomName = indexed.rooms.get(String(booking.roomId || '')) || '';
+        const guestName = [booking.firstName, booking.lastName].filter(Boolean).join(' ').trim();
+        const bookingCom = isBookingComChannel(booking);
+        const direct = isDirectChannel(booking);
+        const includeOtaLink = !bookingCom || allowBookingLinks;
+        const contact = resolveGuestContact(booking, guestContacts.get(String(booking.id || '')));
+
         const item = {
           booking_id: String(booking.id || ''),
           offer_type: offerType,
-          guest: [booking.firstName, booking.lastName].filter(Boolean).join(' ').trim(),
+          guest: guestName,
           property_name: propertyName,
           room_name: roomName,
           target_date: decision.targetDate || '',
           code: decision.code,
+          booking_com: bookingCom,
+          ota_include_link: !direct && includeOtaLink,
+          has_whatsapp_phone: Boolean(contact.phone),
+          has_real_email: Boolean(contact.email),
         };
 
         if (!['available', 'hold_exists'].includes(decision.code)) {
@@ -152,20 +195,79 @@ exports.handler = async (event) => {
           continue;
         }
 
-        const message = buildGuestOfferMessage({
+        const linkMessage = buildGuestOfferMessage({
           firstName: booking.firstName,
           offerType,
           targetDate: decision.targetDate,
           offerUrl,
           lang: guestLang,
+          includeLink: true,
         });
-        const delivery = await sendBookingMessage(booking.id, message);
-        if (delivery.ok) {
-          await completeUpsellDispatch(supabase, claim.dispatch_id, 'sent', '');
+        const otaMessage = buildGuestOfferMessage({
+          firstName: booking.firstName,
+          offerType,
+          targetDate: decision.targetDate,
+          offerUrl,
+          lang: guestLang,
+          includeLink: includeOtaLink,
+        });
+
+        const channels = {};
+        const errors = [];
+
+        // 1. WhatsApp (link sicuro, accodato per invio da aiutante)
+        if (contact.phone) {
+          const wa = await enqueueGuestWhatsAppOffer(supabase, {
+            dispatchId: claim.dispatch_id,
+            bookingId: String(booking.id),
+            offerType,
+            targetDate: decision.targetDate,
+            phone: contact.phone,
+            guestName,
+            message: linkMessage,
+            offerUrl,
+          });
+          channels.whatsapp = wa.ok ? 'queued' : (wa.reason || wa.error || 'failed');
+          if (!wa.ok && !wa.skipped) errors.push(`wa:${wa.error || 'failed'}`);
+        } else {
+          channels.whatsapp = 'no_phone';
+        }
+
+        // 2. Email diretta (link sicuro, solo email reale non alias OTA)
+        if (contact.email) {
+          const email = await sendUpsellOfferEmail({
+            to: contact.email,
+            subject: buildGuestOfferEmailSubject({ offerType, lang: guestLang }),
+            text: linkMessage,
+          });
+          channels.email = email.ok ? 'sent' : (email.reason || email.error || 'failed');
+          if (!email.ok && !email.skipped) errors.push(`email:${email.error || email.status}`);
+        } else {
+          channels.email = 'no_real_email';
+        }
+
+        // 3. Chat Beds24/OTA (su Booking.com testo pulito senza link finché non è in whitelist; saltato su API/Diretta)
+        let otaOk = false;
+        if (direct) {
+          channels.ota = 'skipped_direct';
+        } else {
+          const delivery = await sendBookingMessage(booking.id, otaMessage);
+          otaOk = delivery.ok;
+          const otaError = delivery.ok ? '' : formatBeds24DeliveryError(delivery);
+          channels.ota = delivery.ok
+            ? (includeOtaLink ? 'sent_with_link' : 'sent_text_only')
+            : `failed:${otaError}`;
+          if (!delivery.ok) errors.push(`ota:${otaError}`);
+        }
+
+        item.channels = channels;
+        const anyDelivered = otaOk || channels.whatsapp === 'queued' || channels.email === 'sent';
+        if (anyDelivered) {
+          await completeUpsellDispatch(supabase, claim.dispatch_id, 'sent', errors.join('; '));
           item.code = 'sent';
           sent += 1;
         } else {
-          await completeUpsellDispatch(supabase, claim.dispatch_id, 'failed', `HTTP ${delivery.status}`);
+          await completeUpsellDispatch(supabase, claim.dispatch_id, 'failed', errors.join('; ') || 'no_channel_delivered');
           item.code = 'send_failed';
           failed += 1;
         }
@@ -177,6 +279,7 @@ exports.handler = async (event) => {
       ok: true,
       dry_run: dryRun,
       autosend_enabled: autosendEnabled(),
+      booking_links_enabled: allowBookingLinks,
       schedule_utc: SCHEDULE,
       rome_today: today,
       considered: preview.length,
@@ -191,23 +294,35 @@ exports.handler = async (event) => {
   }
 };
 
+function resolveGuestContact(booking, registryContact) {
+  const phone = String(registryContact?.phone || booking?.mobile || booking?.phone || '').trim();
+  const registryEmail = String(registryContact?.email || '').trim();
+  const bookingEmail = String(booking?.email || '').trim();
+  const email = isRealGuestEmail(registryEmail)
+    ? registryEmail
+    : (isRealGuestEmail(bookingEmail) ? bookingEmail : '');
+  return { phone, email };
+}
+
 async function loadCandidateBookings({ today, singleBookingId }) {
-  if (singleBookingId) {
-    const booking = await fetchBooking(singleBookingId);
-    return booking ? [booking] : [];
-  }
   const earlyFrom = addIsoDays(today, 1);
   const earlyTo = addIsoDays(today, 2);
   const lateDay = addIsoDays(today, 1);
   const [arrivals, departures] = await Promise.all([
     fetchBookingsInWindow({ arrivalFrom: earlyFrom, arrivalTo: earlyTo }),
-    fetchBookingsInWindow({ departureFrom: lateDay, departureTo: lateDay }),
+    fetchBookingsInWindow({ departureFrom: lateDay, departureTo: earlyTo }),
   ]);
   const byId = new Map();
   [...arrivals, ...departures].forEach((booking) => {
     if (booking?.id != null) byId.set(String(booking.id), booking);
   });
-  return [...byId.values()];
+  const allBookings = [...byId.values()];
+  if (singleBookingId) {
+    const single = byId.get(String(singleBookingId)) || await fetchBooking(singleBookingId);
+    if (single && !byId.has(String(single.id))) allBookings.push(single);
+    return { candidates: single ? [single] : [], allBookings };
+  }
+  return { candidates: allBookings, allBookings };
 }
 
 function collectDates(bookings, types) {

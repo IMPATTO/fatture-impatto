@@ -255,12 +255,91 @@ function bookingRoomQty(booking) {
   return Number.isFinite(qty) && qty > 0 ? qty : 1;
 }
 
+const NO_UPSELL_TAG_RE = /(?:#no[-_]?upsell\b|\bno[-_\s]?upsell\b)/i;
+
+function bookingChannelText(booking) {
+  return [
+    booking?.channel,
+    booking?.channel_normalized,
+    booking?.referer,
+    booking?.apiSource,
+    booking?.source,
+  ]
+    .map((value) => String(value ?? '').trim().toLowerCase())
+    .filter(Boolean)
+    .join(' ');
+}
+
+function isBookingComChannel(booking) {
+  return bookingChannelText(booking).includes('booking');
+}
+
+const OTA_MESSAGING_CHANNEL_RE = /(booking|airbnb|vrbo|expedia|agoda|tripadvisor|holidu|homeaway)/;
+
+function isDirectChannel(booking) {
+  const text = bookingChannelText(booking);
+  // Prenotazioni API/Diretta, canale vuoto/sconosciuto o senza chat OTA:
+  // niente POST /bookings/messages (Beds24 risponde 201 con success:false).
+  if (!text) return true;
+  if (OTA_MESSAGING_CHANNEL_RE.test(text)) return false;
+  return true;
+}
+
+function isUpsellOptedOut(booking, optedOutBookingIds) {
+  const id = String(booking?.id ?? booking?.bookId ?? booking?.bookingId ?? '').trim();
+  if (id && optedOutBookingIds && typeof optedOutBookingIds.has === 'function' && optedOutBookingIds.has(id)) {
+    return true;
+  }
+  const fields = [
+    booking?.notes,
+    booking?.flagText,
+    booking?.comments,
+    booking?.infoItemsText,
+  ];
+  if (Array.isArray(booking?.infoItems)) {
+    booking.infoItems.forEach((item) => {
+      if (item && typeof item === 'object') {
+        fields.push(item.code, item.text);
+      }
+    });
+  }
+  return fields.some((value) => NO_UPSELL_TAG_RE.test(String(value || '')));
+}
+
+function hasSameDayTurnover({ booking, offerType, targetDate, allBookings }) {
+  if (!Array.isArray(allBookings) || !allBookings.length) return false;
+  const type = normalizeOfferType(offerType);
+  const slotDate = normalizeIsoDate(targetDate);
+  const slotRoom = String(booking?.roomId ?? booking?.room_id ?? '').trim();
+  const slotUnit = normalizeUnitId(booking?.unitId ?? booking?.unit_id);
+  const ownId = String(booking?.id ?? booking?.bookId ?? booking?.bookingId ?? '').trim();
+  if (!type || !slotDate || !slotRoom || !slotUnit) return false;
+
+  return allBookings.some((other) => {
+    if (!other) return false;
+    const otherId = String(other.id ?? other.bookId ?? other.bookingId ?? '').trim();
+    if (ownId && otherId === ownId) return false;
+    if (!ELIGIBLE_BOOKING_STATUSES.has(bookingStatus(other))) return false;
+    const otherRoom = String(other.roomId ?? other.room_id ?? '').trim();
+    const otherUnit = normalizeUnitId(other.unitId ?? other.unit_id);
+    if (otherRoom !== slotRoom || otherUnit !== slotUnit) return false;
+    if (type === 'late') {
+      // Un altro ospite arriva lo stesso giorno della partenza: appartamento non libero
+      return normalizeIsoDate(other.arrival || other.checkIn || other.check_in) === slotDate;
+    }
+    // type === 'early': un altro ospite parte lo stesso giorno dell'arrivo
+    return normalizeIsoDate(other.departure || other.checkOut || other.check_out) === slotDate;
+  });
+}
+
 function assessUpsellBooking({
   booking,
   offerType,
   now,
   romeToday,
   reservations,
+  allBookings = null,
+  optedOutBookingIds = null,
   ignoreWindow = false,
 }) {
   const type = normalizeOfferType(offerType);
@@ -281,6 +360,10 @@ function assessUpsellBooking({
   const status = bookingStatus(booking);
   if (!ELIGIBLE_BOOKING_STATUSES.has(status)) {
     return { ok: false, code: 'status', zone, propertyId, status };
+  }
+
+  if (isUpsellOptedOut(booking, optedOutBookingIds)) {
+    return { ok: false, code: 'opted_out', zone, propertyId, roomId, unitId };
   }
 
   const targetDate = targetDateForOffer(booking, type);
@@ -305,6 +388,10 @@ function assessUpsellBooking({
   const moment = now instanceof Date ? now : new Date(now || Date.now());
   if (!isOfferOpen(moment, targetDate)) {
     return { ok: false, code: 'cutoff', zone, propertyId, roomId, unitId, targetDate };
+  }
+
+  if (hasSameDayTurnover({ booking, offerType: type, targetDate, allBookings })) {
+    return { ok: false, code: 'same_day_turnover', zone, propertyId, roomId, unitId, targetDate };
   }
 
   const slot = evaluateSlot({
@@ -370,27 +457,45 @@ function formatItalianDate(isoDate) {
   return formatGuestDate(isoDate, 'it');
 }
 
-function buildGuestOfferMessage({ firstName, offerType, targetDate, offerUrl, lang }) {
+function buildGuestOfferMessage({ firstName, offerType, targetDate, offerUrl, lang, includeLink = true }) {
   const type = normalizeOfferType(offerType) === 'late' ? 'late' : 'early';
   const code = normalizeSupportedLang(lang) || 'it';
   const copy = offerCopy(code);
   const name = String(firstName || '').trim() || copy.fallbackName;
   const when = formatGuestDate(targetDate, code);
   const cutoff = formatGuestDate(previousIsoDate(targetDate), code);
+  if (!includeLink) {
+    return [
+      copy.greeting(name),
+      '',
+      copy[type](when),
+      copy.limit,
+      '',
+      copy.confirmNoLink(cutoff, type),
+      '',
+      copy.signoff,
+    ].join('\n');
+  }
   const url = appendOfferLang(offerUrl, code);
   return [
     copy.greeting(name),
     '',
     copy[type](when),
-    '',
-    copy.price,
     copy.limit,
     '',
     copy.confirm(cutoff),
     url,
     '',
+    copy.afterCutoffNote(type),
+    '',
     copy.signoff,
   ].join('\n');
+}
+
+function buildGuestOfferEmailSubject({ offerType, lang }) {
+  const type = normalizeOfferType(offerType) === 'late' ? 'late' : 'early';
+  const code = normalizeSupportedLang(lang) || 'it';
+  return offerCopy(code).emailSubject(type);
 }
 
 function buildStaffWhatsAppMessage({
@@ -475,7 +580,12 @@ module.exports = {
   beds24FlagText,
   beds24PaidNote,
   beds24TimePatch,
+  buildGuestOfferEmailSubject,
   buildGuestOfferMessage,
+  hasSameDayTurnover,
+  isBookingComChannel,
+  isDirectChannel,
+  isUpsellOptedOut,
   buildStaffWhatsAppMessage,
   classifyUpsellZone,
   cutoffInstant,
