@@ -11,6 +11,7 @@
     "test:calendario": "node scripts/run-calendario-guardrails.mjs",
     "test:upsell": "node netlify/functions/_lib/__tests__/upsell-rules.test.js",
     "test:istat": "node netlify/functions/_lib/__tests__/istat-ross1000.test.js",
+    "check:guest-access-release": "node scripts/check-guest-access-release.mjs",
     "check:links": "node scripts/check-project-links.mjs",
     "check:links:deprecated": "node scripts/check-project-links.mjs config/project-links-deprecated.json",
     "sync:residence-pr-snapshot": "node scripts/sync-extracted-residence-pr.mjs",

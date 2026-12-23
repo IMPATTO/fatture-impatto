@@ -9,6 +9,8 @@ const {
   collectRoss1000Guests,
   buildRoss1000MovimentiXml,
   buildComuneIndex,
+  ROSS1000_GUEST_SELECT,
+  applyIstatInviataFilter,
   inviaMovimentazione,
   logIstatInvio,
   insertAuditLog,
@@ -133,12 +135,14 @@ async function sendRoss1000Month(supabase, {
   }
 
   const apartmentIds = await loadStructureApartmentIds(supabase, config);
-  const { data: rows, error: rowsErr } = await supabase
-    .from('ospiti_check_in')
-    .select('id,apartment_id,nome,cognome,sesso,data_nascita,luogo_nascita,luogo_nascita_codice,stato_nascita_codice,cittadinanza,cittadinanza_codice,tipo_alloggiato,capogruppo_id,data_checkin,data_checkout,stato,paese_residenza,provincia_residenza,stato_residenza_estero,comune_residenza,indirizzo_residenza')
-    .in('apartment_id', apartmentIds)
-    .lte('data_checkin', bounds.dateTo)
-    .gte('data_checkout', bounds.dateFrom)
+  const { data: rows, error: rowsErr } = await applyIstatInviataFilter(
+    supabase
+      .from('ospiti_check_in')
+      .select(ROSS1000_GUEST_SELECT)
+      .in('apartment_id', apartmentIds)
+      .lte('data_checkin', bounds.dateTo)
+      .gte('data_checkout', bounds.dateFrom)
+  )
     .order('data_checkin', { ascending: true });
 
   if (rowsErr) {

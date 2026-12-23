@@ -3,6 +3,8 @@ const {
   getMonthBounds,
   buildVdaMonthlySummary,
   vdaSummaryToCsv,
+  VDA_GUEST_SELECT,
+  applyIstatInviataFilter,
   logIstatInvio,
   insertAuditLog,
   jsonResponse,
@@ -65,12 +67,14 @@ exports.handler = async (event) => {
       return jsonResponse(400, { error: 'Export mensile disponibile per strutture Valle d\'Aosta / VIT Albergatori' });
     }
 
-    const { data: rows, error: rowsErr } = await supabase
-      .from('ospiti_check_in')
-      .select('id,apartment_id,nome,cognome,data_checkin,data_checkout,stato,paese_residenza,provincia_residenza,stato_residenza_estero,comune_residenza,indirizzo_residenza,cittadinanza')
-      .eq('apartment_id', apartmentId)
-      .lt('data_checkin', bounds.monthEndExclusive.toISOString().slice(0, 10))
-      .gt('data_checkout', bounds.monthStart.toISOString().slice(0, 10))
+    const { data: rows, error: rowsErr } = await applyIstatInviataFilter(
+      supabase
+        .from('ospiti_check_in')
+        .select(VDA_GUEST_SELECT)
+        .eq('apartment_id', apartmentId)
+        .lt('data_checkin', bounds.monthEndExclusive.toISOString().slice(0, 10))
+        .gt('data_checkout', bounds.monthStart.toISOString().slice(0, 10))
+    )
       .order('data_checkin', { ascending: true });
 
     if (rowsErr) {

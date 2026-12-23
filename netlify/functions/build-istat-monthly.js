@@ -1,11 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 
-const VALID_STAY_STATUSES = new Set([
-  'APPROVATA',
-  'CREDENZIALI_INVIATE',
-  'BOZZA_CREATA',
-  'CHECK_IN_COMPLETATO',
-]);
+const { applyIstatInviataFilter, isValidStayRecord } = require('./_lib/istat-ross1000');
 
 const REGION_RULES = {
   'emilia-romagna': {
@@ -106,12 +101,14 @@ exports.handler = async (event) => {
 
     const effectiveRequiresOpenClose = Boolean(regionRule.requires_open_close || config.requires_open_close);
 
-    const { data: rawRows, error: staysErr } = await supabase
-      .from('ospiti_check_in')
-      .select('*')
-      .eq('apartment_id', apartmentId)
-      .lt('data_checkin', monthEndExclusive.toISOString().slice(0, 10))
-      .gt('data_checkout', monthStart.toISOString().slice(0, 10))
+    const { data: rawRows, error: staysErr } = await applyIstatInviataFilter(
+      supabase
+        .from('ospiti_check_in')
+        .select('*')
+        .eq('apartment_id', apartmentId)
+        .lt('data_checkin', monthEndExclusive.toISOString().slice(0, 10))
+        .gt('data_checkout', monthStart.toISOString().slice(0, 10))
+    )
       .order('data_checkin', { ascending: true })
       .limit(5000);
 
@@ -539,24 +536,6 @@ function parseStayDates(raw) {
   }
 
   return { checkin, checkout };
-}
-
-function isValidStayRecord(raw) {
-  if (!raw || !raw.apartment_id) return false;
-  if (!raw.data_checkin) return false;
-  if (raw.stato && !VALID_STAY_STATUSES.has(raw.stato)) return false;
-
-  const discardFlags = [
-    raw.scartato,
-    raw.deleted,
-    raw.annullato,
-  ];
-  if (discardFlags.some(Boolean)) return false;
-
-  const skipStates = ['SCARTATA', 'ANNULLATA', 'RIFIUTATA', 'TEST', 'DUPLICATO'];
-  if (skipStates.includes(String(raw.stato || '').toUpperCase())) return false;
-
-  return true;
 }
 
 function parseIsoDate(value) {
