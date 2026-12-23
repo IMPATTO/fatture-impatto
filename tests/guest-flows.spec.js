@@ -480,6 +480,8 @@ function createValidBookingPayload(overrides = {}) {
     codice_fiscale: 'RSSMRA80A01H501U',
     codice_fiscale_verificato: true,
     indirizzo_residenza: 'Via Roma 1, Riccione, 47838 RN',
+    provincia_residenza: 'RN',
+    comune_residenza: 'Riccione',
     ragione_sociale: '',
     indirizzo_fatturazione: '',
     piva_cliente: '',

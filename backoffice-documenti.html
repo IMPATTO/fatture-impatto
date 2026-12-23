@@ -494,7 +494,7 @@ const S = {
   loading: true, saving: false,
   fSearch: '', fStatoPS: '', fApt: '', fAccount: '', fGroupRole: '', viewMode: 'active',
   drawerDocuments: [],
-  istatApartmentId: '', istatMonth: new Date().toISOString().slice(0, 7), istatResult: null, istatLoading: false, istatMarcheXmlResult: null,
+  istatApartmentId: '', istatMonth: new Date().toISOString().slice(0, 7), istatResult: null, istatLoading: false, istatMarcheXmlResult: null, istatVdaResult: null,
   // Accounts
   editAccount: null,
 };
@@ -2610,7 +2610,7 @@ function renderIstat() {
   pan.innerHTML = `
   <div class="istat-layout">
     <div class="hint-box warn" style="margin-bottom:16px">
-      Flusso ISTAT attivo oggi: anteprima mese, export dei dati e logging interno. Nessun invio automatico a portali regionali e nessuna automazione browser/SPID.
+      Flusso ISTAT: anteprima mese, export XML ROSS1000 per Emilia-Romagna/Marche/Veneto, invio WebService con dry-run, e riepilogo mensile Valle d'Aosta. L'invio automatico resta in dry-run finche ISTAT_AUTOSEND_ENABLED=true.
     </div>
     <div class="hint-box" style="margin-bottom:16px; background:var(--surf); border:1px solid var(--border); color:var(--ink);">
       I dati ISTAT non si caricano qui manualmente. Questo modulo usa i dati ospite gia salvati in <code>ospiti_check_in</code> tramite il flusso check-in/documenti esistente. Qui configuri il collegamento della struttura e generi i file/dati da caricare poi manualmente nel portale regionale quando richiesto.
@@ -2631,7 +2631,10 @@ function renderIstat() {
         <button id="btnIstatConfig" class="btn btn-ghost">Configura collegamento ISTAT</button>
         <button id="btnIstatPreview" class="btn btn-yellow" ${S.istatLoading?'disabled':''}>Anteprima mese</button>
         <button id="btnIstatExport" class="btn btn-teal" ${S.istatLoading?'disabled':''}>Genera export dati</button>
-        ${cfg?.regione === 'marche' && cfg?.sistema === 'istrice_ross1000' ? `<button id="btnIstatMarcheXml" class="btn btn-ghost" ${S.istatLoading?'disabled':''}>Genera XML Marche</button>` : ''}
+        ${isRoss1000IstatConfig(cfg) ? `<button id="btnIstatRossXml" class="btn btn-ghost" ${S.istatLoading?'disabled':''}>Genera XML ROSS1000</button>` : ''}
+        ${isRoss1000IstatConfig(cfg) ? `<button id="btnIstatRossDryRun" class="btn btn-ghost" ${S.istatLoading?'disabled':''}>Dry-run invio</button>` : ''}
+        ${isRoss1000IstatConfig(cfg) ? `<button id="btnIstatRossSend" class="btn btn-teal" ${S.istatLoading?'disabled':''}>Invia ROSS1000</button>` : ''}
+        ${isVdaIstatConfig(cfg) ? `<button id="btnIstatVdaCsv" class="btn btn-ghost" ${S.istatLoading?'disabled':''}>CSV Valle d'Aosta</button>` : ''}
       </div>
     </div>
 
@@ -2659,9 +2662,14 @@ function renderIstat() {
       <div class="istat-section">
         ${result ? renderIstatResult(result) : `<div class="empty" style="padding:36px 0"><div class="empty-ico">📊</div><div>Nessuna anteprima ancora generata</div></div>`}
       </div>
-      ${cfg?.regione === 'marche' && cfg?.sistema === 'istrice_ross1000' ? `
+      ${isRoss1000IstatConfig(cfg) ? `
       <div class="istat-section">
-        ${renderIstatMarcheXmlSection()}
+        ${renderIstatRossXmlSection()}
+      </div>
+      ` : ''}
+      ${isVdaIstatConfig(cfg) ? `
+      <div class="istat-section">
+        ${renderIstatVdaSection()}
       </div>
       ` : ''}
     </div>
@@ -2671,18 +2679,23 @@ function renderIstat() {
     S.istatApartmentId = e.target.value;
     S.istatResult = null;
     S.istatMarcheXmlResult = null;
+    S.istatVdaResult = null;
     renderIstat();
   });
   document.getElementById('istatMonth').addEventListener('change', (e) => {
     S.istatMonth = e.target.value;
     S.istatResult = null;
     S.istatMarcheXmlResult = null;
+    S.istatVdaResult = null;
     renderIstat();
   });
   document.getElementById('btnIstatConfig').addEventListener('click', openIstatConfigModal);
   document.getElementById('btnIstatPreview').addEventListener('click', () => runIstatBuild('preview'));
   document.getElementById('btnIstatExport').addEventListener('click', () => runIstatBuild('export'));
-  document.getElementById('btnIstatMarcheXml')?.addEventListener('click', runMarcheXmlExport);
+  document.getElementById('btnIstatRossXml')?.addEventListener('click', runRossXmlExport);
+  document.getElementById('btnIstatRossDryRun')?.addEventListener('click', () => runRossSend(true));
+  document.getElementById('btnIstatRossSend')?.addEventListener('click', () => runRossSend(false));
+  document.getElementById('btnIstatVdaCsv')?.addEventListener('click', runVdaSummaryExport);
   document.getElementById('btnCopyMarcheXml')?.addEventListener('click', copyMarcheXml);
 }
 
@@ -2691,7 +2704,7 @@ function renderIstatResult(result) {
   const exportPayload = result.exportResult?.payload || null;
   return `
     <div class="hint-box" style="margin-bottom:16px;background:var(--blue-l);border:1px solid rgba(37,99,235,0.14);color:var(--text)">
-      <strong>Come usarlo:</strong> "Anteprima mese" controlla i numeri. "Genera export dati" produce il payload adapter-specifico. Se disponibile "Genera XML Marche", quel file va poi caricato manualmente nel portale regionale.
+      <strong>Come usarlo:</strong> "Anteprima mese" controlla i numeri. "Genera export dati" produce il payload adapter-specifico. "Genera XML ROSS1000" produce il file movimenti da caricare o da inviare via WebService. Il dry-run registra il tentativo senza chiamare il portale.
     </div>
     <div class="drawer-sec" style="margin:0 0 12px 0">Summary</div>
     <div class="istat-summary">
@@ -2733,24 +2746,52 @@ function renderIstatResult(result) {
   `;
 }
 
-function renderIstatMarcheXmlSection() {
+function isRoss1000IstatConfig(cfg) {
+  return cfg?.sistema === 'ross1000' || cfg?.sistema === 'istrice_ross1000';
+}
+
+function isVdaIstatConfig(cfg) {
+  return cfg?.sistema === 'vit_albergatori' || cfg?.regione === 'valle-daosta';
+}
+
+function renderIstatRossXmlSection() {
   const result = S.istatMarcheXmlResult;
   if (!result) {
     return `
-      <div class="drawer-sec" style="margin:0 0 8px 0">XML Marche</div>
+      <div class="drawer-sec" style="margin:0 0 8px 0">XML ROSS1000</div>
       <div class="mono-sm">Nessun XML generato ancora per il mese selezionato.</div>
     `;
   }
 
   return `
-    <div class="drawer-sec" style="margin:0 0 8px 0">XML Marche</div>
-    <div class="mono-sm" style="margin-bottom:10px">Totale: ${result.summary.total} · validi: ${result.summary.valid} · esclusi: ${result.summary.skipped}</div>
+    <div class="drawer-sec" style="margin:0 0 8px 0">XML ROSS1000</div>
+    <div class="mono-sm" style="margin-bottom:10px">Totale: ${result.summary?.total ?? '—'} · validi: ${result.summary?.valid ?? '—'} · esclusi: ${result.summary?.skipped ?? '—'}${result.dry_run ? ' · dry-run' : ''}${result.esito ? ` · ${esc(result.esito)}` : ''}</div>
+    ${result.error ? `<div class="warn-list" style="margin-bottom:12px"><div class="warn-item">${esc(result.error)}</div></div>` : ''}
     ${result.warnings?.length ? `<div class="warn-list" style="margin-bottom:12px">${result.warnings.map(w => `<div class="warn-item">${esc(w)}</div>`).join('')}</div>` : ''}
     <div class="field" style="margin-bottom:10px">
       <label>XML generato</label>
-      <textarea id="istatMarcheXmlOutput" style="min-height:260px;font-family:var(--mono)">${esc(result.xml)}</textarea>
+      <textarea id="istatMarcheXmlOutput" style="min-height:260px;font-family:var(--mono)">${esc(result.xml || '')}</textarea>
     </div>
     <button id="btnCopyMarcheXml" class="btn btn-ghost btn-sm">Copia XML</button>
+  `;
+}
+
+function renderIstatVdaSection() {
+  const result = S.istatVdaResult;
+  if (!result) {
+    return `
+      <div class="drawer-sec" style="margin:0 0 8px 0">Riepilogo Valle d'Aosta</div>
+      <div class="mono-sm">Nessun riepilogo mensile ancora generato. Il CSV e pronto per l'inserimento manuale su VIT Albergatori.</div>
+    `;
+  }
+  return `
+    <div class="drawer-sec" style="margin:0 0 8px 0">Riepilogo Valle d'Aosta</div>
+    <div class="mono-sm" style="margin-bottom:10px">Arrivi: ${result.summary?.total_arrivi ?? 0} · Presenze: ${result.summary?.total_presenze ?? 0} · Ospiti: ${result.summary?.total_ospiti ?? 0}</div>
+    ${result.warnings?.length ? `<div class="warn-list" style="margin-bottom:12px">${result.warnings.map(w => `<div class="warn-item">${esc(w)}</div>`).join('')}</div>` : ''}
+    <div class="field">
+      <label>CSV mensile</label>
+      <textarea style="min-height:180px;font-family:var(--mono)">${esc(result.csv || '')}</textarea>
+    </div>
   `;
 }
 
@@ -2812,7 +2853,7 @@ async function runIstatBuild(mode) {
   }
 }
 
-async function runMarcheXmlExport() {
+async function runRossXmlExport() {
   if (!S.istatApartmentId || !S.istatMonth) {
     toast('Seleziona appartamento e mese', 'err');
     return;
@@ -2834,7 +2875,7 @@ async function runMarcheXmlExport() {
   renderIstat();
 
   try {
-    const res = await fetch('/.netlify/functions/export-istat-marche-xml', {
+    const res = await fetch('/.netlify/functions/export-istat-ross1000-xml', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -2849,7 +2890,7 @@ async function runMarcheXmlExport() {
 
     const data = await res.json();
     if (!res.ok) {
-      toast(data.error || 'Errore export XML Marche', 'err');
+      toast(data.error || 'Errore export XML ROSS1000', 'err');
       S.istatLoading = false;
       renderIstat();
       return;
@@ -2857,7 +2898,101 @@ async function runMarcheXmlExport() {
 
     S.istatMarcheXmlResult = data;
     await loadAll();
-    toast('XML Marche generato', 'ok');
+    toast('XML ROSS1000 generato', 'ok');
+  } catch (err) {
+    toast('Errore di rete: ' + err.message, 'err');
+  } finally {
+    S.istatLoading = false;
+    renderIstat();
+  }
+}
+
+async function runRossSend(dryRun) {
+  if (!S.istatApartmentId || !S.istatMonth) {
+    toast('Seleziona appartamento e mese', 'err');
+    return;
+  }
+  if (!dryRun && !confirm('Inviare ora il movimento mensile al WebService ROSS1000?')) {
+    return;
+  }
+
+  const session = await sb.auth.getSession();
+  const accessToken = session?.data?.session?.access_token;
+  if (!accessToken) {
+    toast('Sessione scaduta, rifai login', 'err');
+    return;
+  }
+
+  const [year, month] = S.istatMonth.split('-').map(Number);
+  S.istatLoading = true;
+  renderIstat();
+
+  try {
+    const res = await fetch('/.netlify/functions/send-istat-ross1000', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({
+        apartment_id: S.istatApartmentId,
+        year,
+        month,
+        dry_run: dryRun
+      })
+    });
+    const data = await res.json();
+    S.istatMarcheXmlResult = data;
+    await loadAll();
+    if (!res.ok) {
+      toast(data.error || 'Invio ROSS1000 non riuscito', 'err');
+    } else {
+      toast(dryRun ? 'Dry-run ROSS1000 completato' : 'Invio ROSS1000 completato', data.success ? 'ok' : 'err');
+    }
+  } catch (err) {
+    toast('Errore di rete: ' + err.message, 'err');
+  } finally {
+    S.istatLoading = false;
+    renderIstat();
+  }
+}
+
+async function runVdaSummaryExport() {
+  if (!S.istatApartmentId || !S.istatMonth) {
+    toast('Seleziona appartamento e mese', 'err');
+    return;
+  }
+  const session = await sb.auth.getSession();
+  const accessToken = session?.data?.session?.access_token;
+  if (!accessToken) {
+    toast('Sessione scaduta, rifai login', 'err');
+    return;
+  }
+  const [year, month] = S.istatMonth.split('-').map(Number);
+  S.istatLoading = true;
+  renderIstat();
+  try {
+    const res = await fetch('/.netlify/functions/export-istat-vda-summary', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({
+        apartment_id: S.istatApartmentId,
+        year,
+        month,
+        format: 'csv'
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || 'Errore export Valle d\'Aosta', 'err');
+      return;
+    }
+    S.istatVdaResult = data;
+    await loadAll();
+    toast('Riepilogo Valle d\'Aosta generato', 'ok');
   } catch (err) {
     toast('Errore di rete: ' + err.message, 'err');
   } finally {
