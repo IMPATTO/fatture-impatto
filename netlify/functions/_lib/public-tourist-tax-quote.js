@@ -157,12 +157,14 @@ function reviewedMunicipalTaxFallback(apartmentId, live) {
     if (taxable === 0) return {amount: 0, currency:'EUR', explicitZero:true, source:'reviewed_gabicce_off_season_2026', taxItemIds:[]};
     return {amount: people * taxable * 120 / 100, currency:'EUR', explicitZero:false, source:'reviewed_gabicce_municipal_rate_2026', taxItemIds:[]};
   }
-  // Riccione (Airbnb does not collect there): locazioni brevi EUR 1.20 (Panzini, Catullo) or EUR 2.00 (Dante 7),
-  // matching the tax lines Booking applies; first seven consecutive nights; under 14 exempt when ages are known.
-  // Viale Tasso 18 (369126) is deliberately absent: its category/rate is not confirmed.
+  // Riccione (Airbnb does not collect there): locazioni brevi EUR 1.20 (Panzini, Catullo, Viale Tasso 18)
+  // or EUR 2.00 (Dante 7), matching the tax lines Booking applies; first seven consecutive nights;
+  // under 14 exempt when ages are known. Viale Tasso 18 (369126) uses the municipal locazioni-brevi
+  // rate of EUR 1.20: Comune di Riccione, categoria unica for immobili in locazione breve.
   // Misano Adriatico: EUR 1.00 (GC 91/2024, in force from 1/4/2025, all year), first seven nights, under 13 exempt.
   {
-    const rate = {'324653':{c:120,age:14,s:'riccione'}, '329487':{c:120,age:14,s:'riccione'}, '357429':{c:200,age:14,s:'riccione'}, '357430':{c:200,age:14,s:'riccione'},
+    const rate = {'324653':{c:120,age:14,s:'riccione'}, '329487':{c:120,age:14,s:'riccione'}, '369126':{c:120,age:14,s:'riccione'},
+      '357429':{c:200,age:14,s:'riccione'}, '357430':{c:200,age:14,s:'riccione'},
       '324544':{c:100,age:13,s:'misano'}, '324585':{c:100,age:13,s:'misano'}}[propertyId];
     if (rate) {
       const nights = eachNightUtc(live.arrival, live.departure, () => {});
@@ -191,6 +193,7 @@ function reviewedMunicipalTaxFallback(apartmentId, live) {
   const vda = {
     '336124': {high:100, low:50, source:'reviewed_antey_municipal_rate_2026'},
     '360340': {high:100, low:50, source:'reviewed_antey_municipal_rate_2026'},
+    '374244': {high:100, low:50, source:'reviewed_torgnon_municipal_rate_2026'},
     '324726': {high:200, low:100, source:'reviewed_valtournenche_locazioni_2026'},
     '324735': {high:200, low:100, source:'reviewed_valtournenche_locazioni_2026'},
     '369583': {high:150, low:75, source:'reviewed_chatillon_locazioni_2026'},
@@ -198,6 +201,7 @@ function reviewedMunicipalTaxFallback(apartmentId, live) {
   if (!vda) return null;
   // LR 10/2023: first seven consecutive nights; under 15 exempt; low season 1 May-15 Jun and 1 Oct-30 Nov.
   // Locazioni turistiche table Regione VdA (PDF 3/06/2026), valid 1 May 2026-30 Apr 2027.
+  // Torgnon locazioni brevi: EUR 1.00 high / EUR 0.50 low (Susanna 2026-12-24; Regione VdA table).
   const people = taxablePeople(live, 15);
   const cents = vdaSeasonalCents(live.arrival, live.departure, vda.high, vda.low, 7);
   if (people == null || cents == null) return null;
@@ -239,7 +243,10 @@ async function resolvePublicTouristTaxQuote(supabase, { apartmentId, payload = {
   catch (error) {
     // Zero, duplicate or inconsistent tax lines still require reconciliation.
     const taxLines = (Array.isArray(live.invoiceItems) ? live.invoiceItems : []).filter(i => taxDescription(i.description));
-    if (taxLines.length || !(charge = reviewedMunicipalTaxFallback(apartmentId, live))) throw error;
+    if (taxLines.length || !(charge = reviewedMunicipalTaxFallback(apartmentId, live))) {
+      error.booking = booking;
+      throw error;
+    }
   }
   // Gabicce Mare: the season rule overrides any tax line imported from the booking channel.
   if (isSeasonalTouristTaxProperty(live.propertyId)) { const seasonal = reviewedMunicipalTaxFallback(apartmentId, live); if (seasonal) charge = seasonal; }

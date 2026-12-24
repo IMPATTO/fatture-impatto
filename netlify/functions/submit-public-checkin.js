@@ -3433,6 +3433,7 @@ async function applyAuthoritativeTouristTaxQuote(supabase, payload, options = {}
   await assertNoUnverifiedPreviousPayment(supabase, {apartmentId: payload.apartment_id, payload});
   const quote = await (options.resolveTaxQuote || resolvePublicTouristTaxQuote)(supabase,
     {apartmentId: payload.apartment_id, payload, booking: payload[AUTHORITATIVE_BOOKING],
+      fetchImpl: options.fetchImpl, rawKey: options.rawKey,
       platformBookingAuthorized: payload[VERIFIED_EXISTING_CHECKIN] === true || payload[VERIFIED_DOCUMENT_AUTHORIZATION]?.evidence?.kind === 'platform_collected'});
   payload[AUTHORITATIVE_BOOKING] = quote.booking;
   payload.source_channel_hint = quote.taxCollectedByPlatform ? AIRBNB_CHANNEL_HINT : BOOKING_CHANNEL_HINT;
@@ -3455,9 +3456,19 @@ async function authorizeDocumentPayment(supabase, body, apartment, options = {})
   payload.document_uploads = [];
   await resolveMissingSourceChannelHint(supabase, payload);
   await loadExistingVerifiedPayment(supabase, payload);
-  const taxQuote = await applyAuthoritativeTouristTaxQuote(supabase, payload, options);
+  let taxQuote = null;
+  let quoteUnavailable = null;
+  try {
+    taxQuote = await applyAuthoritativeTouristTaxQuote(supabase, payload, options);
+  } catch (error) {
+    // A missing municipal fallback must not hide an already verified payment.
+    // Existing check-in rows skip the quote; paid Stripe sessions are recovered below.
+    if (payload[VERIFIED_EXISTING_TAX] || error?.code !== 'TAX_QUOTE_UNAVAILABLE') throw error;
+    quoteUnavailable = error;
+    if (error.booking) payload[AUTHORITATIVE_BOOKING] = error.booking;
+  }
   let recoveringPreviousPayment = false;
-  if (!payload[VERIFIED_EXISTING_TAX] && isBookingTouristTaxRequiredPayload(payload)
+  if (!payload[VERIFIED_EXISTING_TAX] && (isBookingTouristTaxRequiredPayload(payload) || quoteUnavailable)
       && !payload.tourist_tax_payment.verification?.session_id) {
     const saved = await (options.findPreviousStripePayment || findPreviousVerifiedStripePayment)(supabase,
       {apartmentId: payload.apartment_id, payload});
@@ -3468,22 +3479,28 @@ async function authorizeDocumentPayment(supabase, body, apartment, options = {})
       const sessionId = payment?.verification?.session_id;
       if (!sessionId) throw Object.assign(new Error('Pagamento precedente da verificare: non pagare di nuovo, contatta l’assistenza.'),
         {statusCode: 409, code: 'PREVIOUS_PAYMENT_REVIEW_REQUIRED'});
-      previous = {sessionId, amount: payload.tourist_tax_payment.amount, currency: payload.tourist_tax_payment.currency,
+      previous = {sessionId, amount: payment?.amount || payload.tourist_tax_payment.amount,
+        currency: payment?.currency || payload.tourist_tax_payment.currency,
         apartmentRef: payload.apartment_ref, email: saved.email};
     }
-    if (!previous) previous = await (options.findPaidCheckout || findPaidTouristTaxCheckout)({supabase,
+    if (!previous && payload[AUTHORITATIVE_BOOKING]) previous = await (options.findPaidCheckout || findPaidTouristTaxCheckout)({supabase,
       booking: payload[AUTHORITATIVE_BOOKING], payload, secretKey: String(process.env.STRIPE_SECRET_KEY || '').trim(),
       ...(options.retrieveStripeSession ? {retrieveSession: options.retrieveStripeSession} : {})});
     if (previous) {
       recoveringPreviousPayment = true;
+      payload.source_channel_hint = BOOKING_CHANNEL_HINT;
+      payload.tourist_tax_payment.required = true;
+      payload.tourist_tax_payment.channel_hint = BOOKING_CHANNEL_HINT;
       payload.tourist_tax_payment.method = STRIPE_CHECKOUT_METHOD;
       payload.tourist_tax_payment.amount = previous.amount;
       payload.tourist_tax_payment.currency = previous.currency;
+      payload.tourist_tax_payment.booking_amount_confirmed = true;
       payload.tourist_tax_payment.verification.session_id = previous.sessionId;
       payload[RECOVERED_STRIPE_APARTMENT_REF] = previous.apartmentRef;
       payload[RECOVERED_STRIPE_EMAIL] = previous.email || payload.email;
     }
   }
+  if (quoteUnavailable && !recoveringPreviousPayment && !payload[VERIFIED_EXISTING_TAX]) throw quoteUnavailable;
   const requirements = {
     required_people: getRequiredPeople(payload, payload[AUTHORITATIVE_BOOKING]),
     tourist_tax_required: !payload[VERIFIED_EXISTING_TAX] && isBookingTouristTaxRequiredPayload(payload),

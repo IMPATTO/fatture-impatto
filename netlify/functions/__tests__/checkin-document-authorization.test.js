@@ -208,6 +208,207 @@ test('previous paid check-in does not match on surname alone', async () => {
   assert.strictEqual(found, null);
 });
 
+const tassoApartment = {
+  id: 'e770df54-a9f2-4299-b710-c335bc05e833',
+  public_checkin_key: 'riccione-tasso-18',
+};
+const tassoPayload = {
+  apartment_ref: 'riccione-tasso-18',
+  booking_id: '97040846',
+  nome: 'William',
+  cognome: 'Ercolani',
+  email: 'william.ercolani99@gmail.com',
+  telefono: '+393714532646',
+  data_checkin: '2026-12-26',
+  data_checkout: '2026-12-28',
+  numero_persone: 6,
+};
+const tassoBooking = {
+  beds24_booking_id: '97040846',
+  beds24_property_id: '369126',
+  beds24_room_id: '759929',
+  apartment_id: tassoApartment.id,
+  check_in: '2026-12-26',
+  check_out: '2026-12-28',
+  channel: 'airbnb',
+  channel_normalized: 'airbnb',
+  guest_first_name: 'William',
+  guest_last_name: 'Ercolani',
+  guest_email: 'william.ercolani99@gmail.com',
+  guest_phone: '+393714532646',
+  status: 'confirmed',
+  num_adults: 6,
+  num_children: 0,
+};
+const tassoLiveBooking = {
+  id: '97040846',
+  propertyId: '369126',
+  roomId: '759929',
+  unitId: 1,
+  status: 'confirmed',
+  arrival: '2026-12-26',
+  departure: '2026-12-28',
+  firstName: 'William',
+  lastName: 'Ercolani',
+  email: 'william.ercolani99@gmail.com',
+  phone: '+393714532646',
+  numAdult: 6,
+  numChild: 0,
+  channel: 'airbnb',
+  invoiceItems: [],
+};
+const tassoPaidRow = {
+  booking_id: '97040846',
+  apartment_id: tassoApartment.id,
+  check_in: '2026-12-26',
+  check_out: '2026-12-28',
+  identity_email: 'william.ercolani99@gmail.com',
+  amount_cents: 1440,
+  currency: 'EUR',
+  state: 'paid',
+  generation: 1,
+  stripe_session_id: 'cs_live_tasso18',
+  request_json: { metadata: { apartment_ref: 'riccione-tasso-18' } },
+};
+const tassoPaidSession = {
+  id: 'cs_live_tasso18',
+  status: 'complete',
+  payment_status: 'paid',
+  livemode: true,
+  amount_total: 1440,
+  currency: 'eur',
+  metadata: {
+    kind: 'booking_public_checkin_tourist_tax',
+    apartment_ref: 'riccione-tasso-18',
+    channel_hint: 'booking',
+    checkin: '2026-12-26',
+    checkout: '2026-12-28',
+    guest_email: 'william.ercolani99@gmail.com',
+    tourist_tax_amount: '14.40',
+    tourist_tax_currency: 'EUR',
+    beds24_booking_id: '97040846',
+  },
+  payment_intent: {
+    status: 'succeeded',
+    latest_charge: { paid: true, status: 'succeeded', refunded: false, amount_refunded: 0, disputed: false },
+  },
+};
+
+function createTassoSupabase({ checkins = [], ledger = tassoPaidRow } = {}) {
+  return {
+    from(table) {
+      const query = {
+        select() { return query; },
+        eq() { return query; },
+        is() { return query; },
+        neq() { return query; },
+        limit() { return query; },
+        update() { return query; },
+        async maybeSingle() {
+          if (table === 'public_checkin_payment_sessions') return { data: ledger, error: null };
+          if (table === 'ospiti_check_in') return { data: checkins[0] || null, error: null };
+          return { data: null, error: null };
+        },
+        then(resolve, reject) {
+          let data = [];
+          if (table === 'bookings') data = [tassoBooking];
+          if (table === 'ospiti_check_in') data = checkins;
+          Promise.resolve({ data, error: null }).then(resolve, reject);
+        },
+      };
+      return query;
+    },
+  };
+}
+
+function tassoAuthorizeOptions(supabase) {
+  return {
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ success: true, data: [tassoLiveBooking], pages: { nextPageExists: false } }),
+    }),
+    rawKey: 'beds24-test-key',
+    retrieveStripeSession: async () => tassoPaidSession,
+  };
+}
+
+test('Airbnb authorization for Viale Tasso 18 quotes EUR 14.40 when the stay is unpaid', async () => {
+  const previousKey = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_tasso';
+  try {
+    const supabase = createTassoSupabase({ ledger: null });
+    const verified = await submitApi.authorizeDocumentPayment(supabase, tassoPayload, tassoApartment, tassoAuthorizeOptions(supabase));
+    assert.strictEqual(verified.ok, false);
+    assert.strictEqual(verified.taxQuote.amount, 14.4);
+    assert.strictEqual(verified.requirements.tourist_tax_required, true);
+  } finally {
+    if (previousKey == null) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = previousKey;
+  }
+});
+
+test('paid re-entry for Viale Tasso 18 recovers the Stripe session after the municipal quote', async () => {
+  const previousKey = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_tasso';
+  try {
+    const supabase = createTassoSupabase();
+    const verified = await submitApi.authorizeDocumentPayment(supabase, tassoPayload, tassoApartment, tassoAuthorizeOptions(supabase));
+    assert.strictEqual(verified.ok, true);
+    assert.strictEqual(verified.evidence.kind, 'stripe');
+    assert.strictEqual(verified.evidence.payment.verification.session_id, 'cs_live_tasso18');
+    assert.strictEqual(verified.taxQuote.amount, 14.4);
+    assert.strictEqual(verified.requirements.documents_authorized, true);
+  } finally {
+    if (previousKey == null) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = previousKey;
+  }
+});
+
+test('paid Viale Tasso 18 check-in can resume from the existing verified payment', async () => {
+  const existing = {
+    id: 'checkin-tasso',
+    portale_token: '22222222-2222-4222-8222-222222222222',
+    apartment_id: tassoApartment.id,
+    data_checkin: tassoPayload.data_checkin,
+    data_checkout: tassoPayload.data_checkout,
+    nome: tassoPayload.nome,
+    cognome: tassoPayload.cognome,
+    email: tassoPayload.email,
+    telefono: tassoPayload.telefono,
+    numero_persone: 6,
+    stato: 'CHECK_IN_COMPLETATO',
+    tassa_soggiorno_pagamento: {
+      status: 'stripe_paid_verified',
+      method: 'stripe_checkout',
+      amount: 14.4,
+      currency: 'EUR',
+      verification: {
+        matched: true,
+        checked_at: '2026-12-01T15:40:00.000Z',
+        expected_amount: 14.4,
+        extracted_amount: 14.4,
+        provider: 'stripe',
+        status: 'paid',
+        session_id: 'cs_live_tasso18',
+        payment_status: 'paid',
+        session_status: 'complete',
+        livemode: true,
+        amount_total: 14.4,
+        currency: 'EUR',
+      },
+    },
+  };
+  const supabase = createTassoSupabase({ checkins: [existing] });
+  const verified = await submitApi.authorizeDocumentPayment(supabase, tassoPayload, tassoApartment, {
+    resolveTaxQuote: async () => {
+      throw new Error('existing verified payment must skip a new tax quote');
+    },
+  });
+  assert.strictEqual(verified.ok, true);
+  assert.strictEqual(verified.evidence.kind, 'existing_payment');
+  assert.strictEqual(verified.requirements.documents_authorized, true);
+});
+
 test('stripe payment reuse allows the same stay when the guest email changed', async () => {
   const supabase = createSupabaseMock({
     ospiti_check_in: () => ({
