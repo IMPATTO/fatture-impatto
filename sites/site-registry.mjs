@@ -75,7 +75,12 @@ export const siteRegistry = {
       'upsell.html',
     ],
     assets: [
+      'assets/checkin-country-iso.json',
       'comuni.csv',
+      'js/checkin-comuni-fallback.js',
+      'js/checkin-payment-gate.js',
+      'js/checkin-simplified-details.js',
+      'js/checkin-upload-retry.js',
       'js/legacy-host-redirect.js',
       'js/site-links.js',
       'js/supabase-client.js',
@@ -84,6 +89,7 @@ export const siteRegistry = {
     functions: [
       'apply-apartment-links',
       'audit-apartment-links',
+      'authorize-public-checkin-documents',
       'create-public-checkin-emergency-token',
       'create-public-tourist-tax-stripe-checkout',
       'create-upsell-checkout',
@@ -101,8 +107,10 @@ export const siteRegistry = {
       'send-upsell-offers',
       'submit-public-checkin',
       'translate-apartment-info',
+      'upload-public-checkin-chunk',
       'upsell-stripe-webhook',
       'upsell-whatsapp-alerts',
+      'verify-public-tourist-tax-payment',
       'verify-upsell-checkout',
     ],
     includedFiles: [

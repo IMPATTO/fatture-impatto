@@ -2,6 +2,7 @@ const STRIPE_API_BASE_URL = 'https://api.stripe.com/v1';
 const DEFAULT_CURRENCY = 'EUR';
 const STRIPE_CHECKOUT_METHOD = 'stripe_checkout';
 const STRIPE_METADATA_KIND = 'booking_public_checkin_tourist_tax';
+const DEFAULT_STRIPE_API_TIMEOUT_MS = 10000;
 const ZERO_DECIMAL_CURRENCIES = new Set([
   'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA',
   'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
@@ -13,6 +14,7 @@ async function createStripeCheckoutSession(options) {
   if (!secretKey) {
     throw createStripeConfigError('STRIPE_SECRET_KEY mancante');
   }
+  const timeoutMs = normalizePositiveTimeoutMs(payload.timeoutMs, DEFAULT_STRIPE_API_TIMEOUT_MS);
 
   const amount = normalizeMoney(payload.amount);
   const currency = normalizeCurrency(payload.currency);
@@ -51,6 +53,19 @@ async function createStripeCheckoutSession(options) {
     params.set('customer_email', customerEmail);
   }
 
+  const receiptEmail = String(payload.receiptEmail || customerEmail || '').trim().toLowerCase();
+  if (receiptEmail && !isPlatformRelayEmail(receiptEmail)) {
+    params.set('payment_intent_data[receipt_email]', receiptEmail);
+  }
+
+  if (payload.collectPhoneNumber === true) {
+    params.set('phone_number_collection[enabled]', 'true');
+  }
+
+  if (payload.collectPromotionsConsent === true) {
+    params.set('consent_collection[promotions]', 'auto');
+  }
+
   const locale = normalizeStripeLocale(payload.locale);
   if (locale) {
     params.set('locale', locale);
@@ -61,16 +76,20 @@ async function createStripeCheckoutSession(options) {
     params.set(`metadata[${key}]`, metadata[key]);
   });
 
-  const response = await fetch(`${STRIPE_API_BASE_URL}/checkout/sessions`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${secretKey}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
+  const session = await fetchStripeApi(
+    `${STRIPE_API_BASE_URL}/checkout/sessions`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...(payload.idempotencyKey ? {'Idempotency-Key': String(payload.idempotencyKey)} : {}),
+      },
+      body: params.toString(),
     },
-    body: params.toString(),
-  });
+    timeoutMs
+  );
 
-  const session = await parseStripeResponse(response);
   if (!session.url || !session.id) {
     throw createStripeRequestError('Stripe non ha restituito una sessione valida.');
   }
@@ -82,6 +101,7 @@ async function retrieveStripeCheckoutSession(options) {
   const payload = options || {};
   const secretKey = String(payload.secretKey || '').trim();
   const sessionId = normalizeStripeSessionId(payload.sessionId);
+  const timeoutMs = normalizePositiveTimeoutMs(payload.timeoutMs, DEFAULT_STRIPE_API_TIMEOUT_MS);
   if (!secretKey) {
     throw createStripeConfigError('STRIPE_SECRET_KEY mancante');
   }
@@ -89,14 +109,32 @@ async function retrieveStripeCheckoutSession(options) {
     throw createStripeRequestError('Sessione Stripe non valida.');
   }
 
-  const response = await fetch(`${STRIPE_API_BASE_URL}/checkout/sessions/${encodeURIComponent(sessionId)}`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${secretKey}`,
+  const expand = payload.expandPaymentIntent ? '?expand%5B%5D=payment_intent.latest_charge' : '';
+  return fetchStripeApi(
+    `${STRIPE_API_BASE_URL}/checkout/sessions/${encodeURIComponent(sessionId)}${expand}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+      },
     },
-  });
+    timeoutMs
+  );
 
-  return parseStripeResponse(response);
+}
+
+async function expireStripeCheckoutSession(options) {
+  const payload = options || {};
+  const secretKey = String(payload.secretKey || '').trim();
+  const sessionId = normalizeStripeSessionId(payload.sessionId);
+  if (!secretKey) throw createStripeConfigError('STRIPE_SECRET_KEY mancante');
+  if (!sessionId) throw createStripeRequestError('Sessione Stripe non valida.');
+  return fetchStripeApi(`${STRIPE_API_BASE_URL}/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {
+    method: 'POST',
+    headers: {Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/x-www-form-urlencoded',
+      ...(payload.idempotencyKey ? {'Idempotency-Key': String(payload.idempotencyKey)} : {})},
+    body: '',
+  }, normalizePositiveTimeoutMs(payload.timeoutMs, DEFAULT_STRIPE_API_TIMEOUT_MS));
 }
 
 function evaluateStripeCheckoutSession(options) {
@@ -129,7 +167,7 @@ function evaluateStripeCheckoutSession(options) {
     });
   }
 
-  if (String(metadata.kind || '').trim() && String(metadata.kind || '').trim() !== STRIPE_METADATA_KIND) {
+  if (String(metadata.kind || '').trim() !== STRIPE_METADATA_KIND) {
     return buildStripeVerificationResult({
       matched: false,
       status: 'session_unexpected',
@@ -141,7 +179,7 @@ function evaluateStripeCheckoutSession(options) {
     });
   }
 
-  if (expectedApartmentRef && metadataApartmentRef && expectedApartmentRef !== metadataApartmentRef) {
+  if (!metadataApartmentRef || (expectedApartmentRef && expectedApartmentRef !== metadataApartmentRef)) {
     return buildStripeVerificationResult({
       matched: false,
       status: 'apartment_mismatch',
@@ -153,7 +191,7 @@ function evaluateStripeCheckoutSession(options) {
     });
   }
 
-  if (expectedChannelHint && metadataChannelHint && expectedChannelHint !== metadataChannelHint) {
+  if (expectedChannelHint && (!metadataChannelHint || expectedChannelHint !== metadataChannelHint)) {
     return buildStripeVerificationResult({
       matched: false,
       status: 'channel_mismatch',
@@ -163,6 +201,25 @@ function evaluateStripeCheckoutSession(options) {
       expectedAmount: effectiveExpectedAmount,
       currency,
     });
+  }
+
+  if (session.livemode !== true) {
+    return buildStripeVerificationResult({matched:false,status:'test_payment',message:'Il pagamento deve essere effettivo, non una sessione di prova.',session,amountPaid,expectedAmount:effectiveExpectedAmount,currency});
+  }
+  if (!session.currency || currency !== normalizeCurrency(payload.expectedCurrency || DEFAULT_CURRENCY)) {
+    return buildStripeVerificationResult({matched:false,status:'currency_mismatch',message:'La valuta del pagamento Stripe non coincide con la tassa di soggiorno richiesta.',session,amountPaid,expectedAmount:effectiveExpectedAmount,currency});
+  }
+  for (const [expected, stored] of [[payload.expectedCheckin, metadata.checkin], [payload.expectedCheckout, metadata.checkout], [payload.expectedEmail, metadata.guest_email]]) {
+    if (expected && ((!stored && payload.allowLegacyBinding !== true) || (stored && String(expected).trim().toLowerCase() !== String(stored).trim().toLowerCase()))) {
+      return buildStripeVerificationResult({matched:false,status:'stay_mismatch',message:'Pagamento Stripe non associato a questo soggiorno.',session,amountPaid,expectedAmount:effectiveExpectedAmount,currency});
+    }
+  }
+
+  const paymentIntent = session.payment_intent && typeof session.payment_intent === 'object' ? session.payment_intent : null;
+  const charge = paymentIntent?.latest_charge && typeof paymentIntent.latest_charge === 'object' ? paymentIntent.latest_charge : null;
+  if ((payload.requireChargeDetails && (!charge || paymentIntent.status !== 'succeeded' || charge.paid !== true || charge.status !== 'succeeded'))
+      || (charge && (charge.refunded === true || Number(charge.amount_refunded || 0) > 0 || charge.disputed === true))) {
+    return buildStripeVerificationResult({matched:false,status:'payment_requires_review',message:'Il pagamento richiede una verifica. Contatta l’assistenza senza pagare nuovamente.',session,amountPaid,expectedAmount:effectiveExpectedAmount,currency});
   }
 
   if (sessionStatus !== 'complete' || paymentStatus !== 'paid') {
@@ -234,10 +291,59 @@ function buildStripeVerificationResult({ matched, status, message, session, amou
     currency: normalizeCurrency(currency || session?.currency),
     livemode: session?.livemode === true,
     customer_email: String(session?.customer_details?.email || session?.customer_email || '').trim().toLowerCase(),
+    customer_phone: String(session?.customer_details?.phone || session?.metadata?.guest_phone || '').trim(),
+    marketing_consent: resolveStripeSessionMarketingConsent(session),
+    marketing_consent_at: resolveStripeSessionMarketingConsentAt(session),
     checked_at: new Date().toISOString(),
     provider: 'stripe',
     metadata: session?.metadata && typeof session.metadata === 'object' ? session.metadata : {},
   };
+}
+
+function normalizePositiveTimeoutMs(value, fallbackMs) {
+  const parsed = Number.parseInt(value, 10);
+  if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  return fallbackMs;
+}
+
+function isAbortTimeoutError(error) {
+  return !!(error && (
+    error.name === 'AbortError'
+    || String(error.code || '').trim().toLowerCase() === 'aborterror'
+  ));
+}
+
+function createStripeTimeoutError(timeoutMs) {
+  const error = new Error(`Stripe API timed out after ${timeoutMs}ms`);
+  error.code = 'stripe_timeout';
+  return error;
+}
+
+async function fetchStripeApi(url, options, timeoutMs) {
+  const normalizedTimeoutMs = normalizePositiveTimeoutMs(timeoutMs, DEFAULT_STRIPE_API_TIMEOUT_MS);
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const requestOptions = {
+    ...(options || {}),
+    ...(controller ? {signal: controller.signal} : {}),
+  };
+  let timeoutId;
+  try {
+    // Keep the same deadline through body parsing. Header arrival alone does
+    // not establish the outcome of a payment or expiration request.
+    return await Promise.race([
+      (async () => parseStripeResponse(await fetch(url, requestOptions)))(),
+      new Promise((_, reject) => {timeoutId = setTimeout(() => {
+        controller?.abort(); reject(createStripeTimeoutError(normalizedTimeoutMs));
+      }, normalizedTimeoutMs);}),
+    ]);
+  } catch (error) {
+    if (isAbortTimeoutError(error)) {
+      throw createStripeTimeoutError(normalizedTimeoutMs);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 function buildStripeTouristTaxMetadata(payload) {
@@ -248,11 +354,49 @@ function buildStripeTouristTaxMetadata(payload) {
     kind: STRIPE_METADATA_KIND,
     apartment_ref: normalizeReference(source.apartmentRef),
     channel_hint: normalizeChannelHint(source.channelHint),
+    beds24_booking_id: String(source.bookingId || '').trim(),
     tourist_tax_amount: Number.isFinite(amount) ? String(amount.toFixed(2)) : '',
     tourist_tax_currency: currency,
     guest_email: String(source.email || '').trim().toLowerCase(),
+    guest_phone: String(source.phone || '').trim(),
     guest_surname: String(source.surname || '').trim(),
+    checkin: String(source.checkin || '').trim(),
+    checkout: String(source.checkout || '').trim(),
+    marketing_consent: normalizeMarketingConsentValue(source.marketingConsent),
+    marketing_consent_at: normalizeMarketingConsentValue(source.marketingConsent) ? String(source.marketingConsentAt || '').trim() : '',
   });
+}
+
+function isPlatformRelayEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  if (!email) return false;
+  return /@(?:guest\.booking\.com|guest\.airbnb\.com|reply\.airbnb\.com|m\.expediapartnercentral\.com|messages\.homeaway\.com|vrbo\.com|guest\.tripadvisor\.com)$/i.test(email);
+}
+
+function normalizeMarketingConsentValue(value) {
+  if (value === true) return 'granted';
+  if (value === false) return 'denied';
+  const s = String(value || '').trim().toLowerCase();
+  if (s === 'true' || s === 'granted' || s === 'opt_in' || s === 'yes' || s === '1') return 'granted';
+  if (s === 'false' || s === 'denied' || s === 'opt_out' || s === 'no' || s === '0') return 'denied';
+  return '';
+}
+
+function resolveStripeSessionMarketingConsent(session) {
+  const promo = String(session?.consent?.promotions || '').trim().toLowerCase();
+  if (promo === 'opt_in') return 'granted';
+  if (promo === 'opt_out') return 'denied';
+  return normalizeMarketingConsentValue(session?.metadata?.marketing_consent) || 'unknown';
+}
+
+function resolveStripeSessionMarketingConsentAt(session) {
+  const metaAt = String(session?.metadata?.marketing_consent_at || '').trim();
+  if (metaAt) return metaAt;
+  const promo = String(session?.consent?.promotions || '').trim().toLowerCase();
+  if ((promo === 'opt_in' || promo === 'opt_out') && Number.isFinite(Number(session?.created))) {
+    return new Date(Number(session.created) * 1000).toISOString();
+  }
+  return null;
 }
 
 function normalizeMetadata(value) {
@@ -374,7 +518,10 @@ module.exports = {
   STRIPE_METADATA_KIND,
   buildStripeTouristTaxMetadata,
   createStripeCheckoutSession,
+  expireStripeCheckoutSession,
   evaluateStripeCheckoutSession,
+  isPlatformRelayEmail,
+  normalizeMarketingConsentValue,
   normalizeMoney,
   normalizeStripeSessionId,
   retrieveStripeCheckoutSession,

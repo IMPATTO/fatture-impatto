@@ -1,10 +1,21 @@
-const Busboy = require('busboy');
+const {TOURIST_TAX_BENEFICIARY, TOURIST_TAX_IBAN, isExpectedTouristTaxReceipt} = require('./_lib/tourist-tax-payment-settings');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const ISO_COUNTRY_ROWS = require('./_lib/checkin-country-iso.json');
+const REVIEWED_ISSUE_AUTHORITIES = require('./_lib/checkin-issue-authorities.json');
+const ISO_COUNTRIES_BY_CODE = new Map(ISO_COUNTRY_ROWS.flatMap((row) => [[row.alpha2, row], [row.alpha3, row]]));
 const { createClient } = require('@supabase/supabase-js');
+let bundledBusboy = null;
+let bundledBusboyLoadError = null;
+try {
+  bundledBusboy = require('busboy');
+} catch (error) {
+  bundledBusboyLoadError = error;
+}
 const {
   preferCurrentComuneRows,
+  getCurrentComuniForName,
 } = require('./_current-comuni-index');
 const {
   derivePublicCheckinEmergencySecret,
@@ -12,9 +23,17 @@ const {
 } = require('./_public-checkin-emergency-token');
 const {
   derivePublicCheckinUploadBatchSecret,
+  normalizeUploadEntries,
   verifyPublicCheckinUploadBatchToken,
 } = require('./_public-checkin-upload-batch-token');
-const { resolvePublicCheckinKeyAlias } = require('./_public-checkin-key-rotation');
+const { resolveActiveApartmentReference } = require('./_public-checkin-key-rotation');
+const { deriveDocumentAuthorizationSecret, verifyDocumentAuthorization, paymentRequiredResponse } = require('./_public-checkin-document-authorization');
+const { getGuestDocumentCoverage, getRequiredPeople, getVerifiedTouristTaxPayment, resolveGuestAccessPolicy, selectAuthoritativeBooking } = require('./_lib/guest-access-policy');
+const { resolvePublicTouristTaxQuote } = require('./_lib/public-tourist-tax-quote');
+const { assertNoUnverifiedPreviousPayment } = require('./_lib/public-tourist-tax-previous-payment');
+const { findPaidTouristTaxCheckout, syncVerifiedTouristTaxSession } = require('./_lib/public-tourist-tax-checkout-ledger');
+const { findPreviousVerifiedStripePayment } = require('./_lib/public-tourist-tax-previous-stripe');
+const { verifyDocumentBytes, readDocumentBytes, duplicateGuestHash } = require('./_lib/checkin-document-content');
 const { ensureLocalInvoiceDraftForOspiteId } = require('./_lib/fatture-fic');
 const {
   DEFAULT_CURRENCY: DEFAULT_STRIPE_TOURIST_TAX_CURRENCY,
@@ -22,6 +41,10 @@ const {
   evaluateStripeCheckoutSession,
   retrieveStripeCheckoutSession,
 } = require('./_lib/public-tourist-tax-stripe');
+const {
+  SUPPORTED_MIME_TYPES: SUPPORTED_TOURIST_TAX_PROOF_MIME_TYPES,
+  verifyTouristTaxPaymentProofFiles,
+} = require('./verify-public-tourist-tax-payment');
 
 const DEFAULT_SUPABASE_URL = 'https://tysxeikqbgebpfyblgeb.supabase.co';
 const SUPABASE_URL = resolveSupabaseUrl(process.env.SUPABASE_URL);
@@ -36,10 +59,22 @@ const PUBLIC_CHECKIN_UPLOAD_BATCH_SECRET = derivePublicCheckinUploadBatchSecret(
 );
 const PUBLIC_PORTAL_BASE_URL = process.env.PUBLIC_PORTAL_BASE_URL || '';
 const CHECKIN_DOCUMENTS_BUCKET = process.env.PUBLIC_CHECKIN_DOCUMENTS_BUCKET || 'checkin-documents';
-const MAX_CHECKIN_DOCUMENT_SIZE_BYTES = 20 * 1024 * 1024;
+const MAX_CHECKIN_DOCUMENT_SIZE_BYTES = 20_000_000;
 const BOOKING_CHANNEL_HINT = 'booking';
+const AIRBNB_CHANNEL_HINT = 'airbnb';
 const TOURIST_TAX_DOCUMENT_SCOPE = 'tourist_tax';
 const BANK_TRANSFER_TOURIST_TAX_METHOD = 'bank_transfer';
+const DEFAULT_TOURIST_TAX_PROOF_VERIFY_TIMEOUT_MS = 10000;
+const DEFAULT_TOURIST_TAX_STRIPE_VERIFY_TIMEOUT_MS = 10000;
+const RECENT_DUPLICATE_CHECKIN_WINDOW_MS = 12 * 60 * 60 * 1000;
+// This marker cannot be supplied through JSON or multipart form fields.
+const VERIFIED_EXISTING_TAX = Symbol('verified-existing-tourist-tax');
+const VERIFIED_ZERO_TAX = Symbol('verified-zero-tourist-tax');
+const VERIFIED_EXISTING_CHECKIN = Symbol('verified-existing-checkin');
+const AUTHORITATIVE_BOOKING = Symbol('authoritative-booking');
+const VERIFIED_DOCUMENT_AUTHORIZATION = Symbol('verified-document-authorization');
+const RECOVERED_STRIPE_APARTMENT_REF = Symbol('recovered-stripe-apartment-reference');
+const RECOVERED_STRIPE_EMAIL = Symbol('recovered-stripe-email');
 let siteLinksConfigPromise = null;
 let checkinDocumentsBucketPromise = null;
 
@@ -48,6 +83,8 @@ const CORS = {
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json',
+  'Cache-Control': 'private, no-store',
+  'Netlify-CDN-Cache-Control': 'no-store',
 };
 const ITALIA_CODE = '100000100';
 const DOCUMENT_CODE_PREFERENCES = {
@@ -134,6 +171,76 @@ const STATE_ALIASES = {
   chinese: 'CINA',
   cinese: 'CINA',
   cinesi: 'CINA',
+  'saudi arabia': 'ARABIA SAUDITA',
+  'kingdom of saudi arabia': 'ARABIA SAUDITA',
+  'المملكة العربية السعودية': 'ARABIA SAUDITA',
+  'السعودية': 'ARABIA SAUDITA',
+  uae: 'EMIRATI ARABI UNITI',
+  'united arab emirates': 'EMIRATI ARABI UNITI',
+  'the united arab emirates': 'EMIRATI ARABI UNITI',
+  'الإمارات العربية المتحدة': 'EMIRATI ARABI UNITI',
+  'الامارات العربية المتحدة': 'EMIRATI ARABI UNITI',
+  'الإمارات': 'EMIRATI ARABI UNITI',
+  'الامارات': 'EMIRATI ARABI UNITI',
+  egypt: 'EGITTO',
+  'arab republic of egypt': 'EGITTO',
+  'جمهورية مصر العربية': 'EGITTO',
+  'مصر': 'EGITTO',
+  jordan: 'GIORDANIA',
+  'hashemite kingdom of jordan': 'GIORDANIA',
+  'المملكة الأردنية الهاشمية': 'GIORDANIA',
+  'المملكة الاردنية الهاشمية': 'GIORDANIA',
+  'الأردن': 'GIORDANIA',
+  'الاردن': 'GIORDANIA',
+  syria: 'SIRIA',
+  'syrian arab republic': 'SIRIA',
+  'الجمهورية العربية السورية': 'SIRIA',
+  'سوريا': 'SIRIA',
+  'سورية': 'SIRIA',
+  lebanon: 'LIBANO',
+  'lebanese republic': 'LIBANO',
+  'الجمهورية اللبنانية': 'LIBANO',
+  'لبنان': 'LIBANO',
+  iraq: 'IRAQ',
+  'republic of iraq': 'IRAQ',
+  'جمهورية العراق': 'IRAQ',
+  'العراق': 'IRAQ',
+  qatar: 'QATAR',
+  'state of qatar': 'QATAR',
+  'دولة قطر': 'QATAR',
+  'قطر': 'QATAR',
+  kuwait: 'KUWAIT',
+  'state of kuwait': 'KUWAIT',
+  'دولة الكويت': 'KUWAIT',
+  'الكويت': 'KUWAIT',
+  oman: 'OMAN',
+  'sultanate of oman': 'OMAN',
+  'سلطنة عمان': 'OMAN',
+  'عمان': 'OMAN',
+  bahrain: 'BAHREIN',
+  'kingdom of bahrain': 'BAHREIN',
+  'مملكة البحرين': 'BAHREIN',
+  'البحرين': 'BAHREIN',
+  tunisia: 'TUNISIA',
+  'republic of tunisia': 'TUNISIA',
+  'الجمهورية التونسية': 'TUNISIA',
+  'تونس': 'TUNISIA',
+  algeria: 'ALGERIA',
+  "people's democratic republic of algeria": 'ALGERIA',
+  'الجمهورية الجزائرية الديمقراطية الشعبية': 'ALGERIA',
+  'الجزائر': 'ALGERIA',
+  yemen: 'YEMEN',
+  'republic of yemen': 'YEMEN',
+  'الجمهورية اليمنية': 'YEMEN',
+  'اليمن': 'YEMEN',
+  palestine: 'PALESTINA',
+  'state of palestine': 'PALESTINA',
+  'دولة فلسطين': 'PALESTINA',
+  'فلسطين': 'PALESTINA',
+  'morocco': 'MAROCCO',
+  'kingdom of morocco': 'MAROCCO',
+  'المملكة المغربية': 'MAROCCO',
+  'المغرب': 'MAROCCO',
 };
 const CHECKIN_ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'application/pdf',
@@ -156,6 +263,8 @@ const CHECKIN_ALLOWED_UPLOAD_EXTENSIONS = new Set([
   '.webp',
 ]);
 let officialStateIndexPromise;
+let officialStateRegionCatalog = null;
+const STATE_LOCALIZATION_LOCALES = ['it', 'en', 'de', 'fr', 'es', 'ru', 'ar'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 exports.handler = async (event) => {
@@ -173,34 +282,31 @@ exports.handler = async (event) => {
 
   try {
     const parsedRequest = await parseIncomingRequest(event);
+    const requestedAction = parsedRequest.body?.action == null ? '' : String(parsedRequest.body.action).trim();
+    if (!['', 'submit', 'validate'].includes(requestedAction)) return respond(400, { error: 'Unsupported action', code: 'INVALID_ACTION' });
     const normalizedDocumentUploads = normalizeDocumentUploads(parsedRequest.documentUploads);
     const payload = normalizePayload(parsedRequest.body);
     payload.document_uploads = normalizedDocumentUploads;
-    const validationErrors = validatePayload(payload);
-    if (validationErrors.length) {
-      return respond(400, { error: 'Validation failed', fields: validationErrors });
+    const documentAuthorization = authorizeSubmissionDocuments(payload);
+    if (!documentAuthorization.ok) return respond(402, paymentRequiredResponse(documentAuthorization.reason));
+    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const { apartment, error: apartmentError } = await resolveApartmentReference(supabase, payload.apartment_ref);
+    if (apartmentError) return respond(503, { error: 'Verifica dati temporaneamente non disponibile. Riprova senza pagare di nuovo.' });
+    if (!apartment) return respond(400, { error: 'Validation failed', fields: [errorField('apartment_id', 'Link appartamento non valido o disattivato')] });
+    payload.apartment_id = apartment.id;
+    if (documentAuthorization.claims.apartment_id !== apartment.id) return respond(402, paymentRequiredResponse('authorization_binding_mismatch'));
+    await attachExistingCheckinResumeToken(supabase, payload);
+    // One aggregate validator serves both old-page submissions and the preview.
+    // It only reads lookups, and never touches files, payments or guest records.
+    const validationErrors = await validateGuestFields(supabase, payload);
+    if (validationErrors.length) return respond(400, { error: 'Validation failed', fields: validationErrors });
+    if (requestedAction === 'validate') {
+      return respond(200, { ok: true, valid: true, validated: true, validation_scope: 'guest_fields' });
     }
 
-    const documentErrors = validateUploadedDocuments(parsedRequest.files || []);
+    const documentErrors = validateUploadedDocuments(parsedRequest.files || [], normalizedDocumentUploads);
     if (documentErrors.length) {
       return respond(400, { error: 'Validation failed', fields: documentErrors });
-    }
-    if (payload.document_upload_issue) {
-      const emergencyValidation = verifyPublicCheckinEmergencyToken(
-        payload.document_emergency_token,
-        payload,
-        PUBLIC_CHECKIN_EMERGENCY_TOKEN_SECRET
-      );
-      if (!emergencyValidation.ok) {
-        return respond(400, {
-          error: 'Validation failed',
-          fields: [{
-            field: 'guest_documents',
-            message: 'Percorso di emergenza scaduto o non valido. Riattiva WhatsApp e riprova il salvataggio.',
-          }],
-          detail: emergencyValidation.reason || 'invalid_emergency_token',
-        });
-      }
     }
     if (!parsedRequest.files.length && normalizedDocumentUploads.length) {
       const uploadBatchValidation = verifyPublicCheckinUploadBatchToken(
@@ -220,33 +326,33 @@ exports.handler = async (event) => {
         });
       }
     }
-    if (!parsedRequest.files.length && !normalizedDocumentUploads.length && !payload.document_upload_issue) {
-      return respond(400, {
-        error: 'Validation failed',
-        fields: [{ field: 'guest_documents', message: 'Carica i documenti di tutti gli ospiti oppure usa il percorso di emergenza WhatsApp.' }],
-      });
+    await resolveMissingSourceChannelHint(supabase, payload);
+    await loadExistingVerifiedPayment(supabase, payload);
+    await applyAuthoritativeTouristTaxQuote(supabase, payload);
+
+    const guestCountErrors = validateAuthoritativeGuestCount(payload);
+    if (guestCountErrors.length) {
+      return respond(400, buildValidationFailedPayload(payload, guestCountErrors));
     }
 
-    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-    const { apartment, error: apartmentError } = await resolveApartmentReference(supabase, payload.apartment_ref);
-
-    if (apartmentError) {
-      console.error('submit-public-checkin apartment lookup error:', apartmentError);
-      return respond(500, { error: 'Apartment lookup failed' });
+    const resolvedTouristTaxErrors = validateResolvedTouristTaxRequirement(payload);
+    if (resolvedTouristTaxErrors.length) {
+      return respond(400, buildValidationFailedPayload(payload, resolvedTouristTaxErrors));
     }
 
-    if (!apartment) {
-      return respond(400, {
-        error: 'Validation failed',
-        fields: [{ field: 'apartment_id', message: 'Link appartamento non valido o disattivato' }],
-      });
+    if (!parsedRequest.files.length) {
+      const storedUploadErrors = await validateStoredDocumentUploads(supabase, normalizedDocumentUploads);
+      if (storedUploadErrors.length) {
+        return respond(400, { error: 'Validation failed', fields: storedUploadErrors });
+      }
     }
 
-    payload.apartment_id = apartment.id;
-
-    const touristTaxServerErrors = await validateTouristTaxPaymentServerSide(payload);
+    const touristTaxServerErrors = await validateTouristTaxPaymentServerSide(supabase, payload, {
+      requestFiles: parsedRequest.files,
+      documentUploads: normalizedDocumentUploads,
+    });
     if (touristTaxServerErrors.length) {
-      return respond(400, { error: 'Validation failed', fields: touristTaxServerErrors });
+      return respond(400, buildValidationFailedPayload(payload, touristTaxServerErrors));
     }
 
     const columnSupport = await detectOptionalColumns(supabase);
@@ -257,17 +363,6 @@ exports.handler = async (event) => {
       });
     }
 
-    if (!parsedRequest.files.length) {
-      const storedUploadErrors = await validateStoredDocumentUploads(supabase, normalizedDocumentUploads);
-      if (storedUploadErrors.length) {
-        return respond(400, { error: 'Validation failed', fields: storedUploadErrors });
-      }
-    }
-
-    const operationalErrors = await validateOperationalGuestCodes(supabase, payload);
-    if (operationalErrors.length) {
-      return respond(400, { error: 'Validation failed', fields: operationalErrors });
-    }
     let storedDocuments = [];
     let insertedRecordId = '';
 
@@ -278,6 +373,56 @@ exports.handler = async (event) => {
         parsedRequest.files,
         normalizedDocumentUploads
       );
+
+      if (payload.existing_portal_token) {
+        const completed = await completeExistingCheckin(supabase, payload, storedDocuments, columnSupport);
+        const access = await buildCheckinAccessResponse(supabase, event, apartment, completed, { forceIncomplete: payload.document_upload_issue });
+        return respond(200, {ok:true,existing_updated:true,record:completed,uploaded_documents:storedDocuments.length,...access});
+      }
+
+      const reusableRecentCheckin = await findReusableRecentCheckin(
+        supabase,
+        apartment.id,
+        payload,
+        storedDocuments
+      );
+      if (reusableRecentCheckin) {
+        const taxRecord = buildTouristTaxPaymentRecord(payload, storedDocuments);
+        if (taxRecord.verification?.matched === true) {
+          const { error: paymentSaveError } = await supabase.from('ospiti_check_in')
+            .update({tassa_soggiorno_pagamento:taxRecord})
+            .eq('id', reusableRecentCheckin.id).eq('portale_token', reusableRecentCheckin.portale_token);
+          if (paymentSaveError) throw createRequestError(503, 'Il pagamento è verificato ma il salvataggio non è riuscito. Riprova senza pagare nuovamente.');
+        }
+        const access = await buildCheckinAccessResponse(supabase, event, apartment, reusableRecentCheckin, { forceIncomplete: payload.document_upload_issue });
+        const childCount = await countChildCheckinRows(supabase, reusableRecentCheckin.id);
+
+        if (payload.vuoi_fattura) {
+          try {
+            const draftResult = await ensureLocalInvoiceDraftForOspiteId(supabase, reusableRecentCheckin.id, { columnSupport });
+            if (!draftResult?.ok) {
+              console.error('submit-public-checkin local draft sync error on duplicate reuse:', draftResult?.error || draftResult);
+            }
+          } catch (draftError) {
+            console.error('submit-public-checkin local draft sync error on duplicate reuse:', draftError);
+          }
+        }
+
+        console.warn('submit-public-checkin duplicate reuse:', {
+          reused_record_id: reusableRecentCheckin.id,
+          apartment_id: apartment.id,
+          email: payload.email,
+          data_checkin: payload.data_checkin,
+        });
+        return respond(200, {
+          ok: true,
+          duplicate_reused: true,
+          record: reusableRecentCheckin,
+          child_records: Array.from({ length: Math.max(0, childCount) }, (_unused, index) => ({ index })),
+          uploaded_documents: storedDocuments.length,
+          ...access,
+        });
+      }
 
       const insertPayload = await buildInsertPayload(supabase, payload, columnSupport, storedDocuments);
       const { data: inserted, error: insertError } = await insertCheckinRowsWithLegacyFallback(
@@ -324,7 +469,7 @@ exports.handler = async (event) => {
             .from('ospiti_check_in')
             .delete()
             .eq('id', inserted.id);
-          await cleanupStoredDocuments(supabase, storedDocuments);
+          if (parsedRequest.files.length) await cleanupStoredDocuments(supabase, storedDocuments);
           return respond(500, {
             error: 'Child insert failed',
             detail: childInsertError.message,
@@ -346,11 +491,7 @@ exports.handler = async (event) => {
         childRecords = Array.isArray(insertedChildren) ? insertedChildren : [];
       }
 
-      const portalUrl = buildPortalUrl(
-        await resolvePortalBaseUrl(event),
-        inserted.portale_token,
-        apartment.public_checkin_key
-      );
+      const access = await buildCheckinAccessResponse(supabase, event, apartment, inserted, { forceIncomplete: payload.document_upload_issue });
 
       if (payload.vuoi_fattura) {
         try {
@@ -368,7 +509,7 @@ exports.handler = async (event) => {
         record: inserted,
         child_records: childRecords,
         uploaded_documents: storedDocuments.length,
-        portal_url: portalUrl,
+        ...access,
       });
     } catch (error) {
       if (insertedRecordId) {
@@ -376,9 +517,10 @@ exports.handler = async (event) => {
         await supabase.from('ospiti_check_in').delete().eq('id', insertedRecordId);
       }
       if (storedDocuments.length) {
-        await cleanupStoredDocuments(supabase, storedDocuments);
+        if (parsedRequest.files.length) await cleanupStoredDocuments(supabase, storedDocuments);
       }
       console.error('submit-public-checkin error:', error);
+      if (error?.statusCode) return respond(error.statusCode, {error:error.publicMessage || error.message});
       if (String(error.message || '').startsWith('Insert failed:')) {
         return respond(500, { error: 'Insert failed', detail: error.message.replace(/^Insert failed:\s*/, '') });
       }
@@ -386,7 +528,7 @@ exports.handler = async (event) => {
     }
   } catch (error) {
     if (error?.statusCode) {
-      return respond(error.statusCode, { error: error.publicMessage || error.message });
+      return respond(error.statusCode, { code: error.code, error: error.publicMessage || error.message });
     }
     console.error('submit-public-checkin request parse error:', error);
     return respond(500, { error: 'Errore interno', detail: error.message });
@@ -427,7 +569,7 @@ async function parseIncomingRequest(event) {
   };
 }
 
-function parseMultipart(event) {
+function parseMultipart(event, options = {}) {
   return new Promise((resolve, reject) => {
     const contentType = event.headers['content-type'] || event.headers['Content-Type'] || '';
     if (!String(contentType).toLowerCase().includes('multipart/form-data')) {
@@ -437,6 +579,16 @@ function parseMultipart(event) {
 
     const fields = {};
     const files = [];
+    let Busboy;
+    try {
+      const busboyLoader = typeof options.busboyLoader === 'function'
+        ? options.busboyLoader
+        : require;
+      Busboy = loadBusboyModule(busboyLoader);
+    } catch (error) {
+      reject(error);
+      return;
+    }
     const busboy = Busboy({ headers: { 'content-type': contentType } });
     const raw = event.isBase64Encoded
       ? Buffer.from(event.body || '', 'base64')
@@ -490,6 +642,60 @@ function createRequestError(statusCode, message) {
   return error;
 }
 
+function normalizePositiveTimeoutMs(value, fallbackMs) {
+  const parsed = Number.parseInt(value, 10);
+  if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  return fallbackMs;
+}
+
+function createAsyncTimeoutError(code, message) {
+  const error = new Error(String(message || 'Richiesta scaduta'));
+  error.code = String(code || 'timeout').trim().toLowerCase() || 'timeout';
+  return error;
+}
+
+function isTimeoutLikeError(error, expectedCode) {
+  const code = String(error?.code || '').trim().toLowerCase();
+  if (expectedCode && code === String(expectedCode).trim().toLowerCase()) return true;
+  return code.includes('timeout') || String(error?.message || '').trim().toLowerCase().includes('timed out');
+}
+
+async function withAsyncTimeout(promise, timeoutMs, timeoutCode, timeoutMessage) {
+  const normalizedTimeoutMs = normalizePositiveTimeoutMs(timeoutMs, 10000);
+  let timeoutId = null;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(createAsyncTimeoutError(timeoutCode, timeoutMessage));
+        }, normalizedTimeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+function loadBusboyModule(loader = require) {
+  if (loader === require && bundledBusboy) {
+    return bundledBusboy;
+  }
+  try {
+    return loader('busboy');
+  } catch (error) {
+    const busboyError = bundledBusboyLoadError || error;
+    const message = String(busboyError?.message || '');
+    if (busboyError?.code === 'MODULE_NOT_FOUND' || message.includes("Cannot find module 'busboy'")) {
+      throw createRequestError(
+        503,
+        'Upload documenti temporaneamente non disponibile: parser multipart non caricato'
+      );
+    }
+    throw busboyError;
+  }
+}
+
 function normalizePayload(body) {
   const rawTipoCliente = String(body.tipo_cliente || '').trim().toLowerCase();
   const normalizedTipoCliente = ['azienda', 'professionista', 'privato'].includes(rawTipoCliente)
@@ -510,11 +716,14 @@ function normalizePayload(body) {
     : hasBusinessInvoiceData || normalizedTipoCliente === 'azienda'
       ? 'azienda'
       : 'privato';
-  const paese = String(body.paese_residenza || 'IT').trim().toUpperCase();
+  const rawPaese = String(body.paese_residenza || 'IT').trim().toUpperCase();
+  const paese = ISO_COUNTRIES_BY_CODE.get(rawPaese)?.alpha2 || rawPaese;
 
   return {
     apartment_ref: String(body.apartment_ref || body.apt || body.apartment_id || '').trim(),
     apartment_id: '',
+    booking_id: String(body.booking_id || body.beds24_booking_id || '').trim(),
+    existing_portal_token: String(body.existing_portal_token || '').trim(),
     source_channel_hint: normalizeSourceChannelHint(body.source_channel_hint || body.channel || body.source || ''),
     tipo_cliente: tipoCliente,
     lingua: String(body.lingua || 'IT').trim().toUpperCase(),
@@ -534,6 +743,7 @@ function normalizePayload(body) {
     tipo_documento: normalizeDocumentType(body.tipo_documento),
     numero_documento: String(body.numero_documento || '').trim(),
     luogo_rilascio_documento: String(body.luogo_rilascio_documento || '').trim(),
+    luogo_rilascio_tipo: String(body.luogo_rilascio_tipo || '').trim().toLowerCase(),
     luogo_rilascio_codice: String(body.luogo_rilascio_codice || '').trim(),
     tipo_alloggiato: normalizeTipoAlloggiato(body.tipo_alloggiato),
     numero_persone: normalizeNumeroPersone(body.numero_persone),
@@ -557,13 +767,31 @@ function normalizePayload(body) {
       || body.document_upload_issue === '1',
     document_emergency_token: String(body.document_emergency_token || '').trim(),
     document_upload_batch_token: String(body.document_upload_batch_token || '').trim(),
+    document_authorization_token: String(body.document_authorization_token || '').trim(),
+    marketing_consent: normalizeOptionalMarketingConsent(body.marketing_consent),
+    marketing_consent_at: normalizeOptionalIsoTimestamp(body.marketing_consent_at),
     tourist_tax_payment: normalizeTouristTaxPayment(body.tourist_tax_payment),
   };
 }
 
+function normalizeOptionalMarketingConsent(value) {
+  if (value === true || value === 'true' || value === 1 || value === '1' || value === 'granted') return true;
+  if (value === false || value === 'false' || value === 0 || value === '0' || value === 'denied') return false;
+  return null;
+}
+
+function normalizeOptionalIsoTimestamp(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
 function normalizeSourceChannelHint(value) {
   const normalized = String(value || '').trim().toLowerCase();
-  return normalized === BOOKING_CHANNEL_HINT ? BOOKING_CHANNEL_HINT : '';
+  if (normalized.includes(BOOKING_CHANNEL_HINT)) return BOOKING_CHANNEL_HINT;
+  if (normalized.includes(AIRBNB_CHANNEL_HINT)) return AIRBNB_CHANNEL_HINT;
+  return '';
 }
 
 function normalizeTouristTaxPayment(value) {
@@ -627,14 +855,31 @@ function normalizeIban(value) {
 }
 
 function isBookingTouristTaxRequiredPayload(payload) {
+  if (payload?.[VERIFIED_ZERO_TAX]) return false;
   return normalizeSourceChannelHint(payload?.source_channel_hint) === BOOKING_CHANNEL_HINT
     || payload?.tourist_tax_payment?.required === true
     || normalizeSourceChannelHint(payload?.tourist_tax_payment?.channel_hint) === BOOKING_CHANNEL_HINT;
 }
 
-function validatePayload(payload) {
+function buildValidationFailedPayload(payload, fields) {
+  const response = {
+    error: 'Validation failed',
+    fields: Array.isArray(fields) ? fields : [],
+  };
+  if (response.fields.some(field => field.field === 'tourist_tax_method')) response.code = 'CARD_PAYMENT_REQUIRED';
+  const resolvedSourceChannelHint = normalizeSourceChannelHint(
+    payload?.source_channel_hint || payload?.tourist_tax_payment?.channel_hint || ''
+  );
+  if (resolvedSourceChannelHint) {
+    response.resolved_source_channel_hint = resolvedSourceChannelHint;
+  }
+  return response;
+}
+
+function validatePayload(payload, options = {}) {
   const errors = [];
   const isItalian = payload.paese_residenza === 'IT';
+  const skipTouristTaxValidation = options.skipTouristTaxValidation === true;
   const touristTaxRequired = isBookingTouristTaxRequiredPayload(payload);
 
   if (!payload.apartment_ref) errors.push(errorField('apartment_id', 'Link appartamento mancante'));
@@ -660,6 +905,7 @@ function validatePayload(payload) {
   if (!payload.tipo_documento) errors.push(errorField('tipoDocumento', 'Tipo documento obbligatorio'));
   if (!payload.numero_documento) errors.push(errorField('numeroDocumento', 'Numero documento obbligatorio'));
   if (!payload.luogo_rilascio_documento) errors.push(errorField('luogoRilascioDocumento', 'Luogo rilascio documento obbligatorio'));
+  if (payload.luogo_rilascio_tipo && !['italia', 'estero'].includes(payload.luogo_rilascio_tipo)) errors.push(errorField('luogoRilascioTipo', 'Scegli Comune italiano oppure Stato estero per il rilascio del documento.', 'ISSUE_PLACE_MODE_INVALID'));
   if (payload.numero_persone < 1) errors.push(errorField('numeroPersone', 'Numero persone non valido'));
 
   if (payload.numero_persone === 1) {
@@ -712,17 +958,21 @@ function validatePayload(payload) {
 
   if (payload.vuoi_fattura) {
     if (!payload.ragione_sociale) errors.push(errorField('ragioneSociale', 'Ragione sociale obbligatoria'));
-    const vatCheck = classifyVatNumber(payload.piva_cliente);
+    const vatCheck = classifyVatNumber(payload.piva_cliente, { countryCode: payload.paese_residenza });
+    const requiresItalianSdi = vatCheck.kind === 'it' && vatCheck.valid;
+    if (!requiresItalianSdi) payload.sdi = '';
     if (!vatCheck.valid) errors.push(errorField('piva', vatCheck.message));
     if (!payload.indirizzo_fatturazione) errors.push(errorField('indirizzoAz', 'Sede legale obbligatoria'));
-    if (vatCheck.kind === 'it' && vatCheck.valid && !payload.sdi) {
+    if (requiresItalianSdi && !payload.sdi) {
       errors.push(errorField('sdi', 'Codice SDI obbligatorio per fattura aziendale italiana'));
     }
-    if (payload.sdi && !isValidSdi(payload.sdi)) errors.push(errorField('sdi', 'Codice SDI non valido'));
+    if (requiresItalianSdi && payload.sdi && !isValidSdi(payload.sdi)) {
+      errors.push(errorField('sdi', 'Codice SDI non valido'));
+    }
     if (payload.pec && !isValidEmail(payload.pec)) errors.push(errorField('pec', 'PEC non valida'));
   }
 
-  if (touristTaxRequired) {
+  if (!skipTouristTaxValidation && touristTaxRequired) {
     payload.source_channel_hint = BOOKING_CHANNEL_HINT;
     payload.tourist_tax_payment.required = true;
     payload.tourist_tax_payment.channel_hint = BOOKING_CHANNEL_HINT;
@@ -742,6 +992,163 @@ function validatePayload(payload) {
   }
 
   return errors;
+}
+
+function validateResolvedTouristTaxRequirement(payload) {
+  if (payload[VERIFIED_EXISTING_TAX]) return [];
+  if (!isBookingTouristTaxRequiredPayload(payload)) return [];
+
+  const touristTaxPayload = payload?.tourist_tax_payment || {};
+  const errors = [];
+  if (normalizeTouristTaxMethod(touristTaxPayload.method) !== STRIPE_CHECKOUT_METHOD) {
+    return [errorField('tourist_tax_method', 'La tassa di soggiorno si paga solo con carta. La ricevuta di bonifico non abilita il caricamento dei documenti.')];
+  }
+  payload.source_channel_hint = BOOKING_CHANNEL_HINT;
+  touristTaxPayload.required = true;
+  touristTaxPayload.channel_hint = BOOKING_CHANNEL_HINT;
+
+  if (!Number.isFinite(touristTaxPayload.amount) || touristTaxPayload.amount <= 0) {
+    errors.push(errorField('tourist_tax_amount', 'Importo tassa di soggiorno obbligatorio'));
+  }
+  if (!touristTaxPayload.booking_amount_confirmed) {
+    errors.push(errorField('tourist_tax_confirm', 'Conferma l importo della tassa di soggiorno indicato su Booking'));
+  }
+  if (touristTaxPayload.method === STRIPE_CHECKOUT_METHOD) {
+    if (!touristTaxPayload.verification?.session_id) {
+      errors.push(errorField('tourist_tax_stripe', 'Completa il pagamento Stripe prima di continuare'));
+    }
+    return errors;
+  }
+  if (!hasTouristTaxProofUploads(payload.document_uploads)) {
+    errors.push(errorField('tourist_tax_proof', 'Carica la ricevuta o lo screenshot del bonifico della tassa di soggiorno'));
+  }
+  return errors;
+}
+
+function validateAuthoritativeGuestCount(payload) {
+  // The authoritative tax amount already covers the booked party. Incorrect
+  // guest counts are reviewed internally and never prevent paying or saving.
+  return [];
+}
+
+async function resolveMissingSourceChannelHint(supabase, payload) {
+  const inferredSourceChannelHint = await inferSourceChannelHintFromBookings(supabase, payload);
+  const resolvedSourceChannelHint = inferredSourceChannelHint || BOOKING_CHANNEL_HINT;
+
+  payload.source_channel_hint = resolvedSourceChannelHint;
+
+  if (resolvedSourceChannelHint === BOOKING_CHANNEL_HINT) {
+    payload.tourist_tax_payment.required = true;
+    payload.tourist_tax_payment.channel_hint = BOOKING_CHANNEL_HINT;
+    return resolvedSourceChannelHint;
+  }
+
+  payload.tourist_tax_payment.required = false;
+  payload.tourist_tax_payment.channel_hint = resolvedSourceChannelHint === AIRBNB_CHANNEL_HINT
+    ? AIRBNB_CHANNEL_HINT
+    : '';
+  return resolvedSourceChannelHint;
+}
+
+async function inferSourceChannelHintFromBookings(supabase, payload) {
+  if (!supabase?.from || !payload?.apartment_id || !payload?.data_checkin || !payload?.data_checkout) {
+    return '';
+  }
+
+  const { data, error } = await supabase
+    .from('bookings')
+    .select('beds24_booking_id,beds24_property_id,beds24_room_id,apartment_id,check_in,check_out,num_adults,num_children,channel,channel_normalized,guest_first_name,guest_last_name,guest_email,guest_phone,status')
+    .eq('apartment_id', payload.apartment_id)
+    .eq('check_in', payload.data_checkin)
+    .eq('check_out', payload.data_checkout)
+    .limit(20);
+
+  if (error) {
+    // A failed booking lookup must not silently disable the payment requirement.
+    console.error('submit-public-checkin source lookup failed:', error.message || error);
+    throw createRequestError(503, 'Verifica prenotazione temporaneamente non disponibile. Riprova tra qualche secondo.');
+  }
+
+  payload[AUTHORITATIVE_BOOKING] = selectAuthoritativeBooking(data, payload);
+  return selectSourceChannelHintFromBookingCandidates(data, payload);
+}
+
+function isMissingBookingsLookupError(error) {
+  const message = String(error?.message || '').toLowerCase();
+  return message.includes('bookings')
+    && (
+      message.includes('does not exist')
+      || message.includes('not found')
+      || message.includes('schema cache')
+    );
+}
+
+function selectSourceChannelHintFromBookingCandidates(rows, payload) {
+  const candidates = Array.isArray(rows)
+    ? rows.filter((row) => !isInactiveChannelBookingStatus(row?.status))
+    : [];
+  if (!candidates.length) return '';
+
+  const candidateChannels = [...new Set(
+    candidates
+      .map((row) => normalizeSourceChannelHint(row?.channel_normalized || row?.channel || ''))
+      .filter(Boolean)
+  )];
+  if (candidateChannels.length === 1 && candidateChannels[0] === BOOKING_CHANNEL_HINT
+      && candidates.every(row => normalizeSourceChannelHint(row?.channel_normalized || row?.channel || '') === BOOKING_CHANNEL_HINT)) return BOOKING_CHANNEL_HINT;
+
+  // Use the same unique, active, identity-bound booking as the portal. A
+  // partial phone suffix must not waive payment here and fail after saving.
+  const booking = selectAuthoritativeBooking(candidates, payload);
+  return normalizeSourceChannelHint(booking?.channel_normalized || booking?.channel || '');
+}
+
+function isInactiveChannelBookingStatus(value) {
+  const normalized = String(value || '').trim().toLowerCase();
+  return [
+    'cancelled',
+    'canceled',
+    'rejected',
+    'rejected_by_guest',
+    'rejected_by_host',
+  ].includes(normalized);
+}
+
+function scoreBookingIdentityMatch(row, payload) {
+  const firstNameMatches = !!normalizeLookupValue(row?.guest_first_name) && normalizeLookupValue(row?.guest_first_name) === normalizeLookupValue(payload?.nome);
+  const lastNameMatches = !!normalizeLookupValue(row?.guest_last_name) && normalizeLookupValue(row?.guest_last_name) === normalizeLookupValue(payload?.cognome);
+  const emailMatches = !!normalizeLookupValue(row?.guest_email) && normalizeLookupValue(row?.guest_email) === normalizeLookupValue(payload?.email);
+  const phoneMatches = doPhonesLooselyMatch(row?.guest_phone, payload?.telefono);
+
+  let score = 0;
+  if (emailMatches) score += 12;
+  if (phoneMatches) score += 10;
+  if (lastNameMatches) score += 5;
+  if (firstNameMatches) score += 4;
+  if (firstNameMatches && lastNameMatches) score += 3;
+  return score;
+}
+
+function hasStrongBookingIdentityMatch(row, payload) {
+  const firstNameMatches = !!normalizeLookupValue(row?.guest_first_name) && normalizeLookupValue(row?.guest_first_name) === normalizeLookupValue(payload?.nome);
+  const lastNameMatches = !!normalizeLookupValue(row?.guest_last_name) && normalizeLookupValue(row?.guest_last_name) === normalizeLookupValue(payload?.cognome);
+  const emailMatches = !!normalizeLookupValue(row?.guest_email) && normalizeLookupValue(row?.guest_email) === normalizeLookupValue(payload?.email);
+  const phoneMatches = doPhonesLooselyMatch(row?.guest_phone, payload?.telefono);
+  return emailMatches || phoneMatches || (firstNameMatches && lastNameMatches);
+}
+
+function doPhonesLooselyMatch(left, right) {
+  const leftDigits = normalizePhoneDigits(left);
+  const rightDigits = normalizePhoneDigits(right);
+  if (!leftDigits || !rightDigits) return false;
+  if (leftDigits === rightDigits) return true;
+  const suffixLength = Math.min(leftDigits.length, rightDigits.length, 8);
+  if (suffixLength < 7) return false;
+  return leftDigits.slice(-suffixLength) === rightDigits.slice(-suffixLength);
+}
+
+function normalizePhoneDigits(value) {
+  return String(value || '').replace(/\D/g, '');
 }
 
 function hasTouristTaxProofUploads(documentUploads) {
@@ -766,6 +1173,8 @@ async function buildInsertPayload(supabase, payload, columnSupport, storedDocume
         : 'DOCUMENTI_VIA_WHATSAPP'
     );
   }
+  segnalazioneParts.push('DATI_OSPITI_DA_VERIFICARE');
+  if (!getGuestDocumentCoverage(storedDocuments, payload.numero_persone).complete) segnalazioneParts.push('DOCUMENTI_DA_COMPLETARE');
   const segnalazione = segnalazioneParts.join('|') || null;
   const resolvedCodes = await resolveGuestCodes(supabase, payload);
 
@@ -774,7 +1183,7 @@ async function buildInsertPayload(supabase, payload, columnSupport, storedDocume
     portale_token: crypto.randomUUID(),
     data_checkin: payload.data_checkin,
     data_checkout: payload.data_checkout,
-    stato: 'CHECK_IN_COMPLETATO',
+    stato: payload.document_upload_issue ? 'BOZZA_CREATA' : 'CHECK_IN_COMPLETATO',
     lingua: payload.lingua,
     dati_completi: false,
     codice_fiscale_verificato: payload.codice_fiscale_verificato,
@@ -786,7 +1195,7 @@ async function buildInsertPayload(supabase, payload, columnSupport, storedDocume
     email: payload.email,
     telefono: payload.telefono,
     paese_residenza: payload.paese_residenza,
-    codice_fiscale: isItalian ? payload.codice_fiscale : null,
+    codice_fiscale: payload.codice_fiscale || null,
     indirizzo_residenza: payload.indirizzo_residenza || null,
     tipo_cliente: payload.tipo_cliente,
     iva_percentuale: hasInvoice ? 22 : 10,
@@ -821,15 +1230,24 @@ async function buildInsertPayload(supabase, payload, columnSupport, storedDocume
   if (columnSupport.stato_residenza_estero) {
     insertPayload.stato_residenza_estero = isItalian ? null : (payload.stato_residenza_estero || payload.paese_residenza || null);
   }
+  if (columnSupport.marketing_consent && payload.marketing_consent !== null) {
+    insertPayload.marketing_consent = payload.marketing_consent;
+  }
+  if (columnSupport.marketing_consent_at && payload.marketing_consent !== null) {
+    insertPayload.marketing_consent_at = payload.marketing_consent_at || new Date().toISOString();
+  }
   insertPayload.dati_completi = computeGuestCompleteness(insertPayload);
 
   return insertPayload;
 }
 
 function buildTouristTaxPaymentRecord(payload, storedDocuments = []) {
+  // Completing identity documents must preserve the original server-verified
+  // payment, including its receipt references, hashes and submission time.
+  if (payload[VERIFIED_EXISTING_TAX]) return payload[VERIFIED_EXISTING_TAX];
   const touristTaxRequired = isBookingTouristTaxRequiredPayload(payload);
   if (!touristTaxRequired && !payload.tourist_tax_payment?.required) {
-    return {};
+    return {required:false,channel_hint:normalizeSourceChannelHint(payload.source_channel_hint)};
   }
 
   const proofDocuments = (Array.isArray(storedDocuments) ? storedDocuments : [])
@@ -862,14 +1280,25 @@ function buildTouristTaxPaymentRecord(payload, storedDocuments = []) {
   };
 }
 
-async function validateTouristTaxPaymentServerSide(payload) {
+async function validateTouristTaxPaymentServerSide(supabase, payload, options = {}) {
+  if (payload[VERIFIED_EXISTING_TAX]) return [];
   const touristTaxRequired = isBookingTouristTaxRequiredPayload(payload);
   if (!touristTaxRequired) return [];
+  const authorized = payload[VERIFIED_DOCUMENT_AUTHORIZATION]?.evidence;
+  if (authorized && (authorized.kind === 'existing_payment' || authorized.kind === 'platform_collected')) {
+    return [errorField('tourist_tax_proof', 'La verifica del pagamento è cambiata. Ripeti la verifica senza pagare nuovamente.')];
+  }
+  if (authorized?.payment && (authorized.payment.amount !== payload.tourist_tax_payment?.amount
+      || authorized.payment.method !== payload.tourist_tax_payment?.method
+      || authorized.payment.currency !== payload.tourist_tax_payment?.currency
+      || authorized.payment.verification?.session_id !== payload.tourist_tax_payment?.verification?.session_id)) {
+    return [errorField('tourist_tax_amount', 'I dati del pagamento sono cambiati. Ripeti la verifica prima di continuare.')];
+  }
   payload.source_channel_hint = BOOKING_CHANNEL_HINT;
   payload.tourist_tax_payment.required = true;
   payload.tourist_tax_payment.channel_hint = BOOKING_CHANNEL_HINT;
   if (normalizeTouristTaxMethod(payload.tourist_tax_payment?.method) !== STRIPE_CHECKOUT_METHOD) {
-    return [];
+    return [errorField('tourist_tax_method', 'La tassa di soggiorno si paga solo con carta. La ricevuta di bonifico non abilita il caricamento dei documenti.')];
   }
 
   const stripeSessionId = String(
@@ -883,25 +1312,48 @@ async function validateTouristTaxPaymentServerSide(payload) {
 
   const secretKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
   if (!secretKey) {
-    return [errorField('tourist_tax_stripe', 'Pagamento Stripe non disponibile al momento. Usa il bonifico o contatta Serena su WhatsApp.')];
+    return [errorField('tourist_tax_stripe', 'Pagamento con carta non disponibile al momento. Riprova tra poco o contatta Serena senza effettuare un altro pagamento.')];
   }
 
+  const stripeVerifyTimeoutMs = normalizePositiveTimeoutMs(
+    options.stripeSessionTimeoutMs ?? process.env.PUBLIC_TOURIST_TAX_STRIPE_VERIFY_TIMEOUT_MS,
+    DEFAULT_TOURIST_TAX_STRIPE_VERIFY_TIMEOUT_MS
+  );
   try {
-    const session = await retrieveStripeCheckoutSession({
-      secretKey,
-      sessionId: stripeSessionId,
-    });
+    const session = await withAsyncTimeout(
+      (options.retrieveStripeSession || retrieveStripeCheckoutSession)({
+        secretKey,
+        sessionId: stripeSessionId,
+        timeoutMs: stripeVerifyTimeoutMs,
+        expandPaymentIntent: true,
+      }),
+      stripeVerifyTimeoutMs + 250,
+      'tourist_tax_stripe_timeout',
+      'La verifica del pagamento Stripe sta impiegando troppo tempo.'
+    );
+    const completeBinding = session.metadata?.checkin && session.metadata?.checkout && session.metadata?.guest_email;
+    const allowLegacyBinding = !completeBinding && await isPreviouslyVerifiedStripeBinding(supabase,payload,stripeSessionId);
     const verification = evaluateStripeCheckoutSession({
       session,
       expectedAmount: payload.tourist_tax_payment?.amount,
       expectedCurrency: payload.tourist_tax_payment?.currency || DEFAULT_STRIPE_TOURIST_TAX_CURRENCY,
-      expectedApartmentRef: payload.apartment_ref,
+      expectedApartmentRef: authorized?.payment?.apartment_ref || payload[RECOVERED_STRIPE_APARTMENT_REF] || payload.apartment_ref,
       expectedChannelHint: payload.source_channel_hint,
+      expectedCheckin: payload.data_checkin,
+      expectedCheckout: payload.data_checkout,
+      expectedEmail: payload[RECOVERED_STRIPE_EMAIL] || payload.email,
+      allowLegacyBinding,
+      requireChargeDetails: true,
     });
 
     if (!verification.matched) {
       return [errorField('tourist_tax_stripe', verification.message || 'Completa il pagamento Stripe prima di continuare')];
     }
+
+    const replayErrors = await validateStripePaymentReuse(supabase, payload, stripeSessionId);
+    if (replayErrors.length) return replayErrors;
+
+    await syncVerifiedTouristTaxSession(supabase, session, verification);
 
     payload.tourist_tax_payment.method = STRIPE_CHECKOUT_METHOD;
     payload.tourist_tax_payment.amount = verification.amount ?? payload.tourist_tax_payment.amount;
@@ -927,8 +1379,200 @@ async function validateTouristTaxPaymentServerSide(payload) {
     return [];
   } catch (error) {
     console.error('submit-public-checkin stripe verification error:', error);
-    return [errorField('tourist_tax_stripe', 'Non riesco a verificare il pagamento Stripe. Usa il bonifico o contatta Serena su WhatsApp.')];
+    if (isTimeoutLikeError(error, 'tourist_tax_stripe_timeout') || isTimeoutLikeError(error, 'stripe_timeout')) {
+      return [errorField('tourist_tax_stripe', 'La verifica del pagamento Stripe sta impiegando troppo tempo. Riprova la verifica senza pagare nuovamente oppure contatta Serena.')];
+    }
+    return [errorField('tourist_tax_stripe', 'Non riesco a verificare il pagamento Stripe. Riprova la verifica senza pagare nuovamente oppure contatta Serena su WhatsApp.')];
   }
+}
+
+function buildBankTransferProofEvidence(verificationFiles, verification) {
+  // Hash the actual bytes loaded from Storage or the multipart request, never
+  // client-supplied file names, paths, digests, or a previous verification flag.
+  const fingerprints = (Array.isArray(verificationFiles) ? verificationFiles : []).map(file => {
+    const bytes = Buffer.from(String(file?.data || ''), 'base64');
+    return bytes.length ? crypto.createHash('sha256').update(bytes).digest('hex') : '';
+  }).filter(Boolean);
+  const extraction = verification?.extraction || {};
+  const candidate = extraction.transaction_reference;
+  const rawReference = candidate && typeof candidate === 'object' ? candidate.value : candidate;
+  const confidence = candidate && typeof candidate === 'object'
+    ? candidate.confidence
+    : extraction.transaction_reference_confidence;
+  // Overall OCR/amount confidence is insufficient to identify a transaction.
+  const referenceIsReliable = confidence === 'high'
+    || (typeof confidence === 'number' && Number.isFinite(confidence) && confidence >= 0.95 && confidence <= 1);
+  const reference = String(rawReference || '').trim().toUpperCase().replace(/[\s-]+/g, '');
+  return {
+    proof_sha256: [...new Set(fingerprints)].sort(),
+    transaction_reference: referenceIsReliable && /^[A-Z0-9]{11,64}$/.test(reference)
+      && !/^0+$/.test(reference) ? reference : '',
+  };
+}
+
+function bankTransferProofMatchesStay(row, payload) {
+  return !!row && row.apartment_id === payload.apartment_id
+    && row.data_checkin === payload.data_checkin && row.data_checkout === payload.data_checkout
+    && ['nome', 'cognome', 'email'].every(key => normalizeLookupValue(row[key])
+      && normalizeLookupValue(row[key]) === normalizeLookupValue(payload[key]));
+}
+
+async function validateBankTransferProofReuse(supabase, payload, proofEvidence) {
+  const lookupFailed = () => [errorField('tourist_tax_proof', 'Verifica della ricevuta temporaneamente non disponibile. Riprova senza pagare nuovamente.')];
+  const fingerprints = proofEvidence?.proof_sha256;
+  if (!supabase?.from || !Array.isArray(fingerprints) || !fingerprints.length
+      || fingerprints.some(value => !/^[a-f0-9]{64}$/.test(value))) return lookupFailed();
+  const lookups = fingerprints.map(fingerprint => ({fingerprint}));
+  if (proofEvidence.transaction_reference) lookups.push({reference:proofEvidence.transaction_reference});
+  try {
+    // Each hash is checked separately: adding another attachment must not let a
+    // reused receipt become a different combined fingerprint.
+    for (let from = 0; from < lookups.length; from += 4) {
+      const results = await Promise.all(lookups.slice(from, from + 4).map(lookup => {
+        let query = supabase.from('ospiti_check_in')
+          .select('id,apartment_id,data_checkin,data_checkout,nome,cognome,email')
+          .is('capogruppo_id', null);
+        query = lookup.reference
+          ? query.eq('tassa_soggiorno_pagamento->verification->>transaction_reference', lookup.reference)
+          : query.contains('tassa_soggiorno_pagamento', {verification:{proof_sha256:[lookup.fingerprint]}});
+        return query.limit(101);
+      }));
+      for (const result of results) {
+        if (result.error || !Array.isArray(result.data) || result.data.length > 100) return lookupFailed();
+        if (result.data.some(row => !bankTransferProofMatchesStay(row, payload))) {
+          return [errorField('tourist_tax_proof', 'Questa ricevuta risulta già associata a un altro soggiorno. Contatta il personale senza effettuare un nuovo pagamento.')];
+        }
+      }
+    }
+    return [];
+  } catch (_error) {
+    return lookupFailed();
+  }
+}
+
+async function isPreviouslyVerifiedStripeBinding(supabase,payload,sessionId) {
+  if (!supabase?.from) return false;
+  const {data,error}=await supabase.from('ospiti_check_in').select('apartment_id,data_checkin,data_checkout,email,cognome')
+    .is('capogruppo_id',null).eq('tassa_soggiorno_pagamento->verification->>session_id',sessionId)
+    .eq('tassa_soggiorno_pagamento->>status','stripe_paid_verified').limit(20);
+  if(error || !data?.length) return false;
+  return data.every(row=>row.apartment_id===payload.apartment_id && row.data_checkin===payload.data_checkin && row.data_checkout===payload.data_checkout
+    && normalizeLookupValue(row.email) && normalizeLookupValue(row.email)===normalizeLookupValue(payload.email)
+    && normalizeLookupValue(row.cognome) && normalizeLookupValue(row.cognome)===normalizeLookupValue(payload.cognome));
+}
+
+async function validateStripePaymentReuse(supabase, payload, sessionId) {
+  const {data, error} = await supabase.from('ospiti_check_in')
+    .select('apartment_id,data_checkin,data_checkout,email,cognome')
+    .is('capogruppo_id', null)
+    .eq('tassa_soggiorno_pagamento->verification->>session_id', sessionId)
+    .limit(20);
+  if (error) return [errorField('tourist_tax_stripe', 'Verifica del pagamento temporaneamente non disponibile. Riprova senza pagare nuovamente.')];
+  const differentStay = (data || []).some(row => row.apartment_id !== payload.apartment_id || row.data_checkin !== payload.data_checkin || row.data_checkout !== payload.data_checkout || normalizeLookupValue(row.cognome) !== normalizeLookupValue(payload.cognome));
+  return differentStay ? [errorField('tourist_tax_stripe', 'Questo pagamento è già associato a un altro soggiorno.')] : [];
+}
+
+async function collectTouristTaxProofVerificationFiles(supabase, options = {}) {
+  const requestFiles = buildTouristTaxProofVerificationFilesFromRequest(
+    options.requestFiles,
+    options.documentUploads
+  );
+  if (requestFiles.length) return requestFiles;
+
+  const storedFiles = await downloadTouristTaxProofVerificationFilesFromStorage(
+    supabase,
+    options.documentUploads
+  );
+  if (storedFiles.length) return storedFiles;
+
+  throw createRequestError(400, 'Carica la ricevuta o lo screenshot del bonifico della tassa di soggiorno');
+}
+
+function buildTouristTaxProofVerificationFilesFromRequest(files, documentUploads) {
+  if (!Array.isArray(files) || !files.length) return [];
+  const metadataByField = new Map(
+    (Array.isArray(documentUploads) ? documentUploads : [])
+      .filter((entry) => entry?.file_field)
+      .map((entry) => [String(entry.file_field || '').trim(), entry])
+  );
+
+  return files.flatMap((file, index) => {
+    const metadata = metadataByField.get(String(file?.field_name || '').trim()) || null;
+    if (normalizeGuestDocumentScope(metadata?.guest_scope) !== TOURIST_TAX_DOCUMENT_SCOPE) return [];
+    const mimeType = normalizeTouristTaxProofVerificationMimeType(
+      metadata?.mime_type || file?.mime_type,
+      metadata?.file_name || file?.filename
+    );
+    if (!mimeType || !file?.buffer?.length) return [];
+    return [{
+      file_name: String(metadata?.file_name || file?.filename || `prova-pagamento-${index + 1}`).trim(),
+      mime_type: mimeType,
+      data: Buffer.from(file.buffer).toString('base64'),
+    }];
+  });
+}
+
+async function downloadTouristTaxProofVerificationFilesFromStorage(supabase, documentUploads) {
+  const proofUploads = (Array.isArray(documentUploads) ? documentUploads : [])
+    .filter((entry) => normalizeGuestDocumentScope(entry?.guest_scope) === TOURIST_TAX_DOCUMENT_SCOPE)
+    .filter((entry) => entry?.storage_bucket && entry?.storage_path);
+  if (!proofUploads.length) return [];
+
+  const files = [];
+  for (let index = 0; index < proofUploads.length; index += 1) {
+    const entry = proofUploads[index];
+    const storageBucket = String(entry.storage_bucket || '').trim();
+    const storagePath = String(entry.storage_path || '').trim();
+    const mimeType = normalizeTouristTaxProofVerificationMimeType(entry.mime_type, entry.file_name || storagePath);
+    if (!mimeType) {
+      throw createRequestError(400, 'Carica una ricevuta PDF o uno screenshot JPG/PNG/WEBP leggibile della tassa di soggiorno');
+    }
+    const { data, error } = await supabase.storage.from(storageBucket).download(storagePath);
+    if (error || !data) {
+      throw createRequestError(400, 'Upload documento mancante o incompleto. Ricarica la ricevuta e riprova.');
+    }
+    const buffer = await readStorageDownloadBuffer(data);
+    if (!buffer.length) {
+      throw createRequestError(400, 'Upload documento mancante o incompleto. Ricarica la ricevuta e riprova.');
+    }
+    files.push({
+      file_name: String(entry.file_name || `prova-pagamento-${index + 1}`).trim(),
+      mime_type: mimeType,
+      data: buffer.toString('base64'),
+    });
+  }
+
+  return files;
+}
+
+async function readStorageDownloadBuffer(data) {
+  if (!data) return Buffer.alloc(0);
+  if (Buffer.isBuffer(data)) return data;
+  if (data instanceof ArrayBuffer) return Buffer.from(data);
+  if (ArrayBuffer.isView(data)) {
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  }
+  if (typeof data.arrayBuffer === 'function') {
+    return Buffer.from(await data.arrayBuffer());
+  }
+  if (typeof data.text === 'function') {
+    return Buffer.from(await data.text());
+  }
+  return Buffer.alloc(0);
+}
+
+function normalizeTouristTaxProofVerificationMimeType(rawValue, fileName = '') {
+  const mimeType = String(rawValue || '').trim().toLowerCase();
+  if (mimeType === 'image/jpg') return 'image/jpeg';
+  if (SUPPORTED_TOURIST_TAX_PROOF_MIME_TYPES.has(mimeType)) return mimeType;
+
+  const ext = path.extname(String(fileName || '').trim()).toLowerCase();
+  if (ext === '.pdf') return 'application/pdf';
+  if (ext === '.gif') return 'image/gif';
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  return '';
 }
 
 async function buildAdditionalGuestInsertPayloads(supabase, payload, columnSupport, capogruppoId) {
@@ -959,6 +1603,7 @@ async function buildAdditionalGuestInsertPayloads(supabase, payload, columnSuppo
       tipo_documento: guest.tipo_documento || '',
       numero_documento: guest.numero_documento || '',
       luogo_rilascio_documento: guest.luogo_rilascio_documento || '',
+      luogo_rilascio_tipo: guest.luogo_rilascio_tipo || '',
       luogo_rilascio_codice: '',
       tipo_alloggiato: childTipoAlloggiato,
       numero_persone: 1,
@@ -978,7 +1623,7 @@ async function buildAdditionalGuestInsertPayloads(supabase, payload, columnSuppo
       portale_token: crypto.randomUUID(),
       data_checkin: payload.data_checkin,
       data_checkout: payload.data_checkout,
-      stato: 'CHECK_IN_COMPLETATO',
+      stato: payload.document_upload_issue ? 'BOZZA_CREATA' : 'CHECK_IN_COMPLETATO',
       lingua: payload.lingua,
       dati_completi: false,
       codice_fiscale_verificato: false,
@@ -1045,8 +1690,45 @@ function buildPortalUrl(baseUrl, token, publicCheckinKey) {
   return url.toString();
 }
 
-function errorField(field, message) {
-  return { field, message };
+async function buildCheckinAccessResponse(supabase, event, apartment, record, { forceIncomplete = false } = {}) {
+  const baseUrl = await resolvePortalBaseUrl(event);
+  const checkinUrl = new URL('/', `${baseUrl.replace(/\/+$/, '')}/`);
+  checkinUrl.searchParams.set('apt', apartment.public_checkin_key || apartment.id);
+  checkinUrl.searchParams.set('mode', 'checkin');
+  checkinUrl.searchParams.set('token', record.portale_token);
+  let policy = { allowed: false, documentsComplete: false, code: 'GUEST_DOCUMENTS_REQUIRED' };
+  {
+    try {
+      // Success is based on the saved row and actual stored files. A saved
+      // draft, lost upload, or underestimated group must not become a portal link.
+      const { data: guest, error } = await supabase.from('ospiti_check_in')
+        .select('id,apartment_id,nome,cognome,email,telefono,data_checkin,data_checkout,stato,numero_persone,additional_guests,documenti_caricati,tassa_soggiorno_pagamento')
+        .eq('id', record.id).eq('portale_token', record.portale_token).is('capogruppo_id', null).maybeSingle();
+      if (error || !guest) throw new Error('Saved check-in evidence unavailable');
+      policy = await resolveGuestAccessPolicy(supabase, guest);
+    } catch (error) {
+      console.error('submit-public-checkin access verification error:', error.message);
+      policy = { allowed: false, code: 'CHECKIN_VERIFICATION_UNAVAILABLE' };
+    }
+  }
+  return {
+    checkin_complete: policy.allowed === true,
+    portal_url: policy.allowed ? buildPortalUrl(baseUrl, record.portale_token, apartment.public_checkin_key) : null,
+    checkin_url: checkinUrl.toString(),
+    documents_required: false,
+    documents_complete: policy.documentsComplete === true,
+    tourist_tax_required: policy.taxVerified === false,
+    code: policy.code || null,
+    message: policy.allowed ? null : policy.code === 'CHECKIN_VERIFICATION_UNAVAILABLE'
+      ? 'I dati sono salvati. La verifica del check-in non è disponibile: riprova tra poco senza ripetere il pagamento.'
+      : policy.code === 'BOOKING_TOURIST_TAX_REQUIRED'
+        ? 'I dati sono salvati. Completa la verifica della tassa di soggiorno prima di accedere al portale.'
+        : 'I dati sono salvati. Carica i documenti mancanti di tutti gli ospiti per completare il check-in e accedere al portale.',
+  };
+}
+
+function errorField(field, message, code) {
+  return { field, message, ...(code ? {code} : {}) };
 }
 
 function resolveSupabaseUrl(rawValue) {
@@ -1064,23 +1746,224 @@ function resolveSupabaseUrl(rawValue) {
 }
 
 async function resolveApartmentReference(supabase, rawReference) {
-  const reference = resolvePublicCheckinKeyAlias(rawReference);
-  if (!reference) return { apartment: null, error: null };
+  return resolveActiveApartmentReference(supabase, rawReference, 'id, attivo, public_checkin_key');
+}
 
-  let query = supabase
-    .from('apartments')
-    .select('id, attivo, public_checkin_key')
-    .eq('attivo', true);
+async function findExistingStayCheckin(supabase, payload) {
+  if (!payload?.apartment_id || !payload?.data_checkin || !payload?.data_checkout) return null;
+  const {data, error} = await supabase.from('ospiti_check_in')
+    .select('id,portale_token,apartment_id,data_checkin,data_checkout,nome,cognome,email,telefono,numero_persone,stato,tassa_soggiorno_pagamento,documenti_caricati')
+    .eq('apartment_id', payload.apartment_id).eq('data_checkin', payload.data_checkin).eq('data_checkout', payload.data_checkout)
+    .is('capogruppo_id', null).neq('stato', 'SCARTATA').limit(20);
+  if (error || !Array.isArray(data)) throw createRequestError(503, 'Verifica della pratica temporaneamente non disponibile. Riprova senza pagare nuovamente.');
+  const matches = data.filter(row => !['SCARTATA','CANCELLATA','ANNULLATA'].includes(row.stato)
+    && matchesExistingCheckin(row, payload, {allowGuestCountExpansion: true}));
+  return matches.length === 1 ? matches[0] : null;
+}
 
-  if (UUID_RE.test(reference)) {
-    query = query.eq('id', reference);
-  } else {
-    query = query.eq('public_checkin_key', reference);
+async function attachExistingCheckinResumeToken(supabase, payload) {
+  if (payload.existing_portal_token) return false;
+  const existing = await findExistingStayCheckin(supabase, payload);
+  if (!existing?.portale_token) return false;
+  payload.existing_portal_token = existing.portale_token;
+  return true;
+}
+
+async function loadExistingVerifiedPayment(supabase, payload) {
+  if (!payload.existing_portal_token) await attachExistingCheckinResumeToken(supabase, payload);
+  if (!payload.existing_portal_token) return false;
+  if (!UUID_RE.test(payload.existing_portal_token)) throw createRequestError(400, 'Link personale non valido.');
+  const {data:existing,error} = await supabase.from('ospiti_check_in')
+    .select('id,portale_token,apartment_id,data_checkin,data_checkout,nome,cognome,email,telefono,numero_persone,stato,tassa_soggiorno_pagamento')
+    .eq('portale_token',payload.existing_portal_token).is('capogruppo_id',null).neq('stato','SCARTATA').maybeSingle();
+  if (error) throw createRequestError(503, 'Verifica della pratica temporaneamente non disponibile. Riprova senza pagare nuovamente.');
+  if (!existing || ['SCARTATA','CANCELLATA','ANNULLATA'].includes(existing.stato) || !matchesExistingCheckin(existing,payload,{allowGuestCountExpansion:true})) {
+    throw createRequestError(400, 'I dati non corrispondono alla pratica del link personale. Contatta il personale senza effettuare un nuovo pagamento.');
+  }
+  payload[VERIFIED_EXISTING_CHECKIN] = true;
+  const verifiedTax = getVerifiedTouristTaxPayment(existing.tassa_soggiorno_pagamento);
+  if (!verifiedTax.verified) return false;
+  if (verifiedTax.method === BANK_TRANSFER_TOURIST_TAX_METHOD) {
+    try {
+      const proofChecks = await Promise.all(verifiedTax.proofDocuments.map(async proof => {
+        const {data,error:storageError} = await supabase.storage.from(proof.storage_bucket).exists(proof.storage_path);
+        return !storageError && data === true;
+      }));
+      if (!proofChecks.length || proofChecks.some(exists => !exists)) throw new Error('Stored payment receipt unavailable');
+    } catch (_error) {
+      throw createRequestError(503, 'La ricevuta del pagamento già registrato non è disponibile. Contatta il personale senza pagare nuovamente.');
+    }
+  }
+  payload[VERIFIED_EXISTING_TAX] = JSON.parse(typeof existing.tassa_soggiorno_pagamento === 'string'
+    ? existing.tassa_soggiorno_pagamento : JSON.stringify(existing.tassa_soggiorno_pagamento));
+  return true;
+}
+
+async function completeExistingCheckin(supabase, payload, storedDocuments, columnSupport = {}) {
+  if (!UUID_RE.test(payload.existing_portal_token)) throw createRequestError(400, 'Link personale non valido.');
+  const {data:existing,error} = await supabase.from('ospiti_check_in')
+    .select('id,portale_token,apartment_id,data_checkin,data_checkout,nome,cognome,email,telefono,numero_persone,additional_guests,documenti_caricati,stato')
+    .eq('portale_token',payload.existing_portal_token).is('capogruppo_id',null).neq('stato','SCARTATA').maybeSingle();
+  if (error) throw createRequestError(503,'Verifica della pratica temporaneamente non disponibile.');
+  if (!existing || ['SCARTATA','CANCELLATA','ANNULLATA'].includes(existing.stato) || !matchesExistingCheckin(existing,payload,{allowGuestCountExpansion:true})) throw createRequestError(400,'I dati non corrispondono alla pratica del link personale. Contatta il personale per correggerli.');
+  const childCount = await countChildCheckinRows(supabase,existing.id);
+  if (childCount !== Number(existing.numero_persone) - 1) throw createRequestError(400,'Il numero di ospiti non corrisponde alla pratica. Contatta il personale.');
+  const expanding = Number(payload.numero_persone) > Number(existing.numero_persone);
+  if (expanding) validateExistingAdditionalGuestIdentity(existing, payload);
+  // BOZZA_CREATA is also an invoice state. Document completion is established
+  // by the access policy and must not rewrite the existing fiscal workflow.
+  const completedStatus = payload.document_upload_issue ? 'BOZZA_CREATA' : existing.stato;
+  const previousDocuments = normalizeUploadEntries(existing.documenti_caricati || []);
+  const mergedDocuments = [...new Map([...previousDocuments, ...storedDocuments].map(entry => [entry.storage_path, entry])).values()];
+  const update = {documenti_caricati:mergedDocuments,tassa_soggiorno_pagamento:buildTouristTaxPaymentRecord(payload,storedDocuments),...(payload.document_upload_issue ? {stato:completedStatus} : {})};
+  const newChildIds = [];
+  let parentSaved = false;
+  let parentUpdateUncertain = false;
+  try {
+    if (expanding) {
+      if (!columnSupport.capogruppo_id || !columnSupport.numero_persone || !columnSupport.additional_guests) {
+        throw createRequestError(503, 'Aggiornamento ospiti temporaneamente non disponibile. Riprova senza pagare nuovamente.');
+      }
+      const missingPayload = {...payload, additional_guests:payload.additional_guests.slice(childCount)};
+      const children = await buildAdditionalGuestInsertPayloads(supabase, missingPayload, columnSupport, existing.id);
+      for (const child of children) { child.id = crypto.randomUUID(); newChildIds.push(child.id); }
+      const {error:insertError} = await insertCheckinRowsWithLegacyFallback(supabase, children, 'id', {contextLabel:'missing completion guests'});
+      if (insertError) throw createRequestError(503, 'Salvataggio degli ospiti non riuscito. Riprova senza pagare nuovamente.');
+      Object.assign(update, {numero_persone:payload.numero_persone, additional_guests:payload.additional_guests, tipo_alloggiato:payload.tipo_alloggiato});
+    }
+    let query = supabase.from('ospiti_check_in').update(update)
+      .eq('id',existing.id).eq('portale_token',payload.existing_portal_token);
+    // Compare-and-set prevents simultaneous completions from appending duplicate
+    // children. On a conflict only this request's newly generated IDs are removed.
+    if (expanding) query = query.eq('numero_persone',existing.numero_persone).select('id').maybeSingle();
+    parentUpdateUncertain = expanding;
+    const saved = await query;
+    // Explicit SQL data/constraint/syntax errors prove this statement failed.
+    // A transport error or unknown outcome can still commit after this response.
+    if (!saved.error || /^(?:22|23|42)[0-9A-Z]{3}$/.test(String(saved.error.code || ''))) parentUpdateUncertain = false;
+    if (saved.error || (expanding && !saved.data)) throw createRequestError(503, 'Salvataggio non riuscito o pratica aggiornata nel frattempo. Riprova senza pagare nuovamente.');
+    parentSaved = true;
+  } catch (error) {
+    if (newChildIds.length && !parentSaved) {
+      if (parentUpdateUncertain) {
+        // Even a fresh read can precede a delayed commit. Preserve the newly
+        // inserted companions whenever the parent update outcome is uncertain.
+        throw createRequestError(503, 'Il salvataggio richiede una verifica del personale. I documenti sono conservati: non effettuare un nuovo pagamento.');
+      }
+      const {error:rollbackError} = await supabase.from('ospiti_check_in').delete()
+        .eq('capogruppo_id',existing.id).in('id',newChildIds);
+      if (rollbackError) throw createRequestError(503, 'Il completamento richiede una verifica del personale. Non effettuare un nuovo pagamento.');
+    }
+    throw error;
+  }
+  return {id:existing.id,portale_token:existing.portale_token,apartment_id:existing.apartment_id,stato:completedStatus};
+}
+
+function canExpandExistingGuestCount(existing, payload) {
+  const previous = Number(existing.numero_persone);
+  const requested = Number(payload.numero_persone);
+  const booking = payload[AUTHORITATIVE_BOOKING];
+  const booked = Number(booking?.num_adults || 0) + Number(booking?.num_children || 0);
+  return Number.isInteger(previous) && previous >= 1 && Number.isInteger(requested)
+    && requested > previous && requested === booked && !!booking && !payload.document_upload_issue;
+}
+
+function validateExistingAdditionalGuestIdentity(existing, payload) {
+  let saved = existing.additional_guests || [];
+  if (typeof saved === 'string') { try { saved = JSON.parse(saved); } catch { saved = null; } }
+  if (!Array.isArray(saved) || saved.length !== Number(existing.numero_persone) - 1
+      || !Array.isArray(payload.additional_guests) || payload.additional_guests.length !== Number(payload.numero_persone) - 1
+      || saved.some((guest,index) => ['nome','cognome','data_nascita'].some(key =>
+        !normalizeLookupValue(guest?.[key]) || normalizeLookupValue(guest[key]) !== normalizeLookupValue(payload.additional_guests[index]?.[key])))) {
+    throw createRequestError(400, 'Mantieni i dati degli ospiti già registrati e aggiungi soltanto gli ospiti mancanti.');
+  }
+}
+
+function matchesExistingCheckin(existing,payload,{allowGuestCountExpansion=false}={}) {
+  return existing.apartment_id===payload.apartment_id && existing.data_checkin===payload.data_checkin && existing.data_checkout===payload.data_checkout
+    && (Number(existing.numero_persone)===Number(payload.numero_persone)
+      || (allowGuestCountExpansion && canExpandExistingGuestCount(existing,payload)))
+    && ['nome','cognome','email'].every(k=>normalizeLookupValue(existing[k]) && normalizeLookupValue(existing[k])===normalizeLookupValue(payload[k]))
+    && doPhonesLooselyMatch(existing.telefono,payload.telefono);
+}
+
+async function findReusableRecentCheckin(supabase, apartmentId, payload, storedDocuments, options = {}) {
+  const normalizedStoredDocuments = normalizeUploadEntries(storedDocuments);
+
+  const windowMs = Number.isFinite(options.windowMs) && options.windowMs > 0
+    ? options.windowMs
+    : RECENT_DUPLICATE_CHECKIN_WINDOW_MS;
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const createdAfterIso = new Date(nowMs - windowMs).toISOString();
+
+  const { data, error } = await supabase
+    .from('ospiti_check_in')
+    .select('id, portale_token, apartment_id, email, stato, documenti_caricati, created_at')
+    .eq('apartment_id', apartmentId)
+    .is('capogruppo_id', null)
+    .eq('email', payload.email)
+    .eq('telefono', payload.telefono)
+    .eq('nome', payload.nome)
+    .eq('cognome', payload.cognome)
+    .eq('data_checkin', payload.data_checkin)
+    .eq('data_checkout', payload.data_checkout)
+    .neq('stato', 'SCARTATA')
+    .gte('created_at', createdAfterIso)
+    .order('created_at', { ascending: false })
+    .limit(5);
+
+  if (error) {
+    console.error('submit-public-checkin duplicate lookup error:', error);
+    return null;
   }
 
-  const { data, error } = await query.maybeSingle();
-  if (error) return { apartment: null, error };
-  return { apartment: data || null, error: null };
+  const expectedChildCount = Array.isArray(payload.additional_guests) ? payload.additional_guests.length : 0;
+  const candidates = Array.isArray(data) ? data : [];
+  for (const candidate of candidates) {
+    if (['SCARTATA','CANCELLATA','ANNULLATA'].includes(candidate.stato)) continue;
+    if (!storedDocumentSetsMatch(normalizedStoredDocuments, normalizeUploadEntries(candidate?.documenti_caricati || []))) {
+      continue;
+    }
+    const childCount = await countChildCheckinRows(supabase, candidate.id);
+    if (childCount < 0 || childCount !== expectedChildCount) {
+      continue;
+    }
+    return candidate;
+  }
+
+  return null;
+}
+
+async function countChildCheckinRows(supabase, parentId) {
+  const { count, error } = await supabase
+    .from('ospiti_check_in')
+    .select('id', { count: 'exact', head: true })
+    .eq('capogruppo_id', parentId);
+  if (error) {
+    console.error('submit-public-checkin child count error:', error);
+    return -1;
+  }
+  return Number(count || 0);
+}
+
+async function validateGuestFields(supabase, payload) {
+  const errors = [];
+  for (const [key, field] of [['apartment_ref','apartment_id'],['nome','nome'],['cognome','cognome'],
+      ['data_checkin','checkin'],['data_checkout','checkout']]) {
+    if (!payload[key]) errors.push(errorField(field, 'Dato del soggiorno obbligatorio'));
+  }
+  if (!isValidEmail(payload.email)) errors.push(errorField('email', 'Email non valida'));
+  if (!payload.telefono) errors.push(errorField('telefono', 'Telefono obbligatorio'));
+  if (!Number.isInteger(payload.numero_persone) || payload.numero_persone < 1 || payload.numero_persone > 1000)
+    errors.push(errorField('numeroPersone', 'Numero persone non valido'));
+  if (payload.data_checkout <= payload.data_checkin) errors.push(errorField('checkout', 'Il check-out deve essere dopo il check-in'));
+  if (payload.vuoi_fattura) {
+    for (const [key, field] of [['ragione_sociale', 'ragioneSociale'], ['piva_cliente', 'piva'], ['indirizzo_fatturazione', 'indirizzoAz']]) {
+      if (!String(payload[key] || '').trim()) errors.push(errorField(field, 'Dato obbligatorio per la fattura aziendale'));
+    }
+  }
+  payload.tipo_alloggiato = payload.numero_persone === 1 ? 16 : ([17,18].includes(payload.tipo_alloggiato) ? payload.tipo_alloggiato : 18);
+  return errors;
 }
 
 async function validateOperationalGuestCodes(supabase, payload) {
@@ -1088,19 +1971,25 @@ async function validateOperationalGuestCodes(supabase, payload) {
   const mainCodes = await resolveGuestCodes(supabase, payload);
 
   if (!mainCodes.cittadinanza_codice) {
-    errors.push(errorField('cittadinanza', 'Cittadinanza non codificabile in modo affidabile'));
+    errors.push(errorField('cittadinanza', 'Cittadinanza non codificabile in modo affidabile', 'CITIZENSHIP_UNRESOLVED'));
   }
   if (!mainCodes.stato_nascita_codice) {
-    errors.push(errorField(payload.nato_in_italia ? 'luogoNascita' : 'statoNascitaEstero', 'Luogo di nascita non codificabile in modo affidabile'));
+    errors.push(errorField(payload.nato_in_italia ? 'luogoNascita' : 'statoNascitaEstero', 'Luogo di nascita non codificabile in modo affidabile', payload.nato_in_italia ? 'BIRTH_COMUNE_UNRESOLVED' : 'BIRTH_COUNTRY_UNRESOLVED'));
   }
   if (payload.nato_in_italia && !mainCodes.luogo_nascita_codice) {
-    errors.push(errorField('luogoNascita', 'Comune di nascita non risolvibile in modo univoco'));
+    errors.push(errorField('luogoNascita', 'Comune di nascita non risolvibile in modo univoco', 'BIRTH_COMUNE_UNRESOLVED'));
   }
   if ([16, 17, 18].includes(payload.tipo_alloggiato) && !mainCodes.luogo_rilascio_codice) {
-    errors.push(errorField('luogoRilascioDocumento', 'Luogo rilascio documento non codificabile. Se il documento e italiano aggiungi comune o provincia; se e estero inserisci lo stato o paese di rilascio.'));
+    const mode = payload.luogo_rilascio_tipo;
+    errors.push(errorField('luogoRilascioDocumento', mode === 'italia'
+      ? 'Scegli il comune italiano di rilascio, aggiungendo la provincia se necessario.'
+      : mode === 'estero'
+        ? 'Scegli lo Stato estero che ha emesso il documento, non la città o il nome dell’autorità.'
+        : 'Indica se il documento è stato rilasciato in un comune italiano o da uno Stato estero, poi scegli il luogo corretto.',
+    mode === 'italia' ? 'ISSUE_PLACE_COMUNE_REQUIRED' : mode === 'estero' ? 'ISSUE_PLACE_COUNTRY_REQUIRED' : 'ISSUE_PLACE_SELECTION_REQUIRED'));
   }
   if ([16, 17, 18].includes(payload.tipo_alloggiato) && !mainCodes.tipo_documento_codice) {
-    errors.push(errorField('tipoDocumento', 'Tipo documento non codificabile in modo affidabile'));
+    errors.push(errorField('tipoDocumento', 'Tipo documento non codificabile in modo affidabile', 'DOCUMENT_TYPE_UNRESOLVED'));
   }
 
   for (let index = 0; index < payload.additional_guests.length; index += 1) {
@@ -1144,13 +2033,13 @@ async function validateOperationalGuestCodes(supabase, payload) {
     const guestCodes = await resolveGuestCodes(supabase, guestPayload);
 
     if (!guestCodes.cittadinanza_codice) {
-      errors.push(errorField(`additionalGuest_${index}_cittadinanza`, 'Cittadinanza non codificabile in modo affidabile'));
+      errors.push(errorField(`additionalGuest_${index}_cittadinanza`, 'Cittadinanza non codificabile in modo affidabile', 'CITIZENSHIP_UNRESOLVED'));
     }
     if (!guestCodes.stato_nascita_codice) {
-      errors.push(errorField(`additionalGuest_${index}_stato_nascita`, 'Stato di nascita non codificabile in modo affidabile'));
+      errors.push(errorField(`additionalGuest_${index}_stato_nascita`, 'Stato di nascita non codificabile in modo affidabile', 'BIRTH_COUNTRY_UNRESOLVED'));
     }
     if (natoInItalia && !guestCodes.luogo_nascita_codice) {
-      errors.push(errorField(`additionalGuest_${index}_luogo_nascita`, 'Comune di nascita non risolvibile in modo univoco'));
+      errors.push(errorField(`additionalGuest_${index}_luogo_nascita`, 'Comune di nascita non risolvibile in modo univoco', 'BIRTH_COMUNE_UNRESOLVED'));
     }
   }
 
@@ -1169,22 +2058,43 @@ function isValidVatNumber(value) {
   return classifyVatNumber(value).valid;
 }
 
-function classifyVatNumber(value) {
-  const raw = String(value || '').trim().toUpperCase().replace(/\s+/g, '');
-  if (!raw) return { kind: 'empty', valid: false, message: 'Partita IVA obbligatoria' };
+function looksLikeStructuredForeignTaxId(value) {
+  return /^\d{8}[./-]\d[./-]\d{2}$/.test(String(value || '').trim().toUpperCase());
+}
 
-  const italian = raw.startsWith('IT') ? raw.slice(2) : raw;
+function classifyVatNumber(value, options = {}) {
+  const original = String(value || '').trim().toUpperCase();
+  const raw = original.replace(/\s+/g, '');
+  const normalized = raw.replace(/[^A-Z0-9]/g, '');
+  const countryCode = String(options.countryCode || '').trim().toUpperCase();
+  const explicitItalian = original.startsWith('IT');
+  if (!normalized) return { kind: 'empty', valid: false, message: 'Partita IVA obbligatoria' };
+
+  const italian = normalized.startsWith('IT') ? normalized.slice(2) : normalized;
   if (/^\d{11}$/.test(italian)) {
-    return validateItalianVatChecksum(italian)
-      ? { kind: 'it', valid: true, message: null }
-      : { kind: 'it', valid: false, message: 'Partita IVA italiana non valida' };
+    const italianValid = validateItalianVatChecksum(italian);
+    if (explicitItalian) {
+      return italianValid
+        ? { kind: 'it', valid: true, message: null }
+        : { kind: 'it', valid: false, message: 'Partita IVA italiana non valida' };
+    }
+    if (italianValid) {
+      return { kind: 'it', valid: true, message: null };
+    }
+    if (countryCode && countryCode !== 'IT') {
+      return { kind: 'extra', valid: true, message: null };
+    }
+    if (looksLikeStructuredForeignTaxId(original)) {
+      return { kind: 'extra', valid: true, message: null };
+    }
+    return { kind: 'it', valid: false, message: 'Partita IVA italiana non valida' };
   }
 
-  if (/^[A-Z]{2}[A-Z0-9]{2,14}$/.test(raw)) {
+  if (/^[A-Z]{2}[A-Z0-9]{2,14}$/.test(normalized)) {
     return { kind: 'eu', valid: true, message: null };
   }
 
-  if (/^[A-Z0-9][A-Z0-9./ -]{2,20}$/.test(String(value || '').trim().toUpperCase())) {
+  if (/^[A-Z0-9][A-Z0-9./ -]{2,20}$/.test(original)) {
     return { kind: 'extra', valid: true, message: null };
   }
 
@@ -1240,6 +2150,8 @@ async function detectOptionalColumns(supabase) {
   const provincia_residenza = await hasColumn(supabase, 'provincia_residenza');
   const comune_residenza = await hasColumn(supabase, 'comune_residenza');
   const stato_residenza_estero = await hasColumn(supabase, 'stato_residenza_estero');
+  const marketing_consent = await hasColumn(supabase, 'marketing_consent');
+  const marketing_consent_at = await hasColumn(supabase, 'marketing_consent_at');
   return {
     numero_persone,
     additional_guests,
@@ -1262,6 +2174,8 @@ async function detectOptionalColumns(supabase) {
     provincia_residenza,
     comune_residenza,
     stato_residenza_estero,
+    marketing_consent,
+    marketing_consent_at,
   };
 }
 
@@ -1377,10 +2291,11 @@ function isLegacyAdditionalGuestsTypeMismatch(error) {
   return raw.includes('invalid input syntax for type boolean') && raw.includes('[]');
 }
 
-function validateUploadedDocuments(files) {
+function validateUploadedDocuments(files, documentUploads = []) {
   if (!Array.isArray(files) || !files.length) return [];
   const errors = [];
 
+  const metadataByField = new Map(documentUploads.map(entry => [entry.file_field, entry]));
   files.forEach((file, index) => {
     const safeIndex = index + 1;
     const filename = String(file?.filename || '').trim();
@@ -1397,8 +2312,11 @@ function validateUploadedDocuments(files) {
     } else if (sizeBytes > MAX_CHECKIN_DOCUMENT_SIZE_BYTES) {
       errors.push(errorField('files', `${filename}: supera il limite di 20 MB`));
     }
+    const metadata = metadataByField.get(file.field_name);
+    const verified = verifyDocumentBytes(file.buffer, {size_bytes: metadata?.size_bytes || sizeBytes, mime_type: metadata?.mime_type || normalizeUploadMimeType(file)});
+    if (!verified.ok) errors.push(errorField('guest_documents', 'Il contenuto di un documento non è valido o il caricamento è incompleto. Seleziona il file originale.'));
+    else if (metadata) metadata.content_sha256 = verified.sha256;
   });
-
   return errors;
 }
 
@@ -1428,6 +2346,22 @@ function normalizeDocumentUploads(value) {
     storage_bucket: String(entry?.storage_bucket || '').trim(),
     storage_path: String(entry?.storage_path || '').trim(),
   }));
+}
+
+function storedDocumentSetsMatch(leftDocuments, rightDocuments) {
+  const left = Array.isArray(leftDocuments) ? leftDocuments : [];
+  const right = Array.isArray(rightDocuments) ? rightDocuments : [];
+  if (left.length !== right.length) return false;
+
+  const keys = ['guest_scope', 'guest_index', 'display_order', 'file_name', 'mime_type', 'size_bytes', 'storage_bucket', 'storage_path'];
+  for (let index = 0; index < left.length; index += 1) {
+    const currentLeft = left[index];
+    const currentRight = right[index];
+    const mismatch = keys.find((key) => String(currentLeft?.[key] ?? '') !== String(currentRight?.[key] ?? ''));
+    if (mismatch) return false;
+  }
+
+  return true;
 }
 
 function normalizeGuestDocumentScope(value) {
@@ -1482,6 +2416,7 @@ async function persistUploadedDocuments(supabase, payload, files, documentUpload
       storage_bucket: CHECKIN_DOCUMENTS_BUCKET,
       storage_path: storagePath,
       uploaded_at: new Date().toISOString(),
+      ...(metadata?.content_sha256 ? {content_sha256: metadata.content_sha256} : {}),
     });
   }
 
@@ -1502,32 +2437,51 @@ function buildStoredDocumentsFromUploads(documentUploads) {
       storage_bucket: entry.storage_bucket || CHECKIN_DOCUMENTS_BUCKET,
       storage_path: entry.storage_path || '',
       uploaded_at: new Date().toISOString(),
+      ...(entry.content_sha256 ? {content_sha256: entry.content_sha256} : {}),
     }));
 }
 
-async function validateStoredDocumentUploads(supabase, documentUploads) {
+async function validateStoredDocumentUploads(supabase, documentUploads, options = {}) {
   if (!Array.isArray(documentUploads) || !documentUploads.length) return [];
+  if (documentUploads.length > 200) return [errorField('guest_documents', 'Troppi allegati. Carica soltanto i documenti richiesti per ogni ospite.')];
   const errors = [];
-  for (const entry of documentUploads) {
-    const fileName = String(entry?.file_name || 'Documento').trim();
-    const fieldName = String(entry?.guest_scope || '').trim().toLowerCase() === TOURIST_TAX_DOCUMENT_SCOPE
-      ? 'tourist_tax_proof'
-      : 'guest_documents';
-    const storageBucket = String(entry?.storage_bucket || '').trim();
-    const storagePath = String(entry?.storage_path || '').trim();
-    if (storageBucket !== CHECKIN_DOCUMENTS_BUCKET) {
-      errors.push(errorField(fieldName, `${fileName}: bucket documento non valido.`));
-      continue;
+  const controller = new AbortController();
+  const deadline = Date.now() + (options.totalTimeoutMs || 20000);
+  let cursor = 0;
+  const workers = Array.from({length: Math.min(3, documentUploads.length)}, async () => {
+    while (cursor < documentUploads.length && !controller.signal.aborted) {
+      const entry = documentUploads[cursor++];
+      const storageBucket = String(entry?.storage_bucket || '').trim();
+      const storagePath = String(entry?.storage_path || '').trim();
+      if (storageBucket !== CHECKIN_DOCUMENTS_BUCKET || !/^public-checkin\/[^/]+\/[^/]+\/.+/.test(storagePath)
+          || storagePath.split('/').some(part => ['.', '..', ''].includes(part)) || /[\\?#\u0000-\u001f]/.test(storagePath)
+          || !Number.isInteger(entry.size_bytes) || entry.size_bytes < 1 || entry.size_bytes > MAX_CHECKIN_DOCUMENT_SIZE_BYTES) {
+        errors.push(errorField('guest_documents', 'Documento non valido. Seleziona nuovamente il file originale.'));
+        continue;
+      }
+      try {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw Error('document_timeout');
+        const bytes = await readDocumentBytes(supabase.storage.from(storageBucket), entry,
+          {timeoutMs: Math.min(options.fileTimeoutMs || 8000, remaining), signal: controller.signal});
+        const verified = verifyDocumentBytes(bytes, entry);
+        if (!verified.ok) throw Error(verified.reason);
+        entry.content_sha256 = verified.sha256;
+      } catch (error) {
+        if (error?.message === 'document_timeout') controller.abort();
+        const reason = ['document_timeout', 'size_mismatch', 'invalid_file_content', 'missing_document'].includes(error?.message)
+          ? error.message : 'document_download_failed';
+        const retryable = ['document_timeout', 'missing_document', 'document_download_failed'].includes(reason);
+        const message = retryable
+          ? 'Non siamo riusciti a verificare il caricamento dei documenti. Riprova tra poco senza pagare di nuovo; se il problema continua contatta l’assistenza.'
+          : reason === 'size_mismatch'
+            ? 'Il caricamento di un documento è incompleto. Seleziona di nuovo il file e riprova senza pagare di nuovo.'
+            : 'Il formato o il contenuto di un documento non è leggibile. Prova una nuova foto nitida oppure un PDF, senza pagare di nuovo.';
+        errors.push({...errorField('guest_documents', message), code: reason, retryable});
+      }
     }
-    if (!storagePath.startsWith('public-checkin/')) {
-      errors.push(errorField(fieldName, `${fileName}: percorso documento non valido.`));
-      continue;
-    }
-    const { data, error } = await supabase.storage.from(storageBucket).exists(storagePath);
-    if (error || !data) {
-      errors.push(errorField(fieldName, `${fileName}: upload documento mancante o incompleto. Ricarica il file e riprova.`));
-    }
-  }
+  });
+  await Promise.all(workers);
   return errors;
 }
 
@@ -1700,6 +2654,7 @@ function normalizeAdditionalGuests(value) {
     tipo_documento: normalizeDocumentType(guest?.tipo_documento),
     numero_documento: String(guest?.numero_documento || '').trim(),
     luogo_rilascio_documento: String(guest?.luogo_rilascio_documento || '').trim(),
+    luogo_rilascio_tipo: String(guest?.luogo_rilascio_tipo || '').trim().toLowerCase(),
     tipo_alloggiato: normalizeTipoAlloggiato(guest?.tipo_alloggiato),
   }));
 }
@@ -1727,6 +2682,11 @@ function normalizeStateLikeValue(value) {
   const raw = String(value || '').trim();
   const normalized = normalizeLookupValue(raw);
   if (!normalized) return '';
+  // ISO codes are meaningful only in a field explicitly asking for a country.
+  // Do not apply this to municipality or mixed document-issuance input: e.g.
+  // RO, AT, FR and SI are also Italian province abbreviations.
+  const isoCountry = ISO_COUNTRIES_BY_CODE.get(raw.toUpperCase());
+  if (isoCountry) return isoCountry.name;
   if (['italia','italy','it','italiana','italiano','cittadinanza italiana','nazionalita italiana','nazionalita: italia'].includes(normalized)) return 'Italia';
   return raw;
 }
@@ -1738,14 +2698,14 @@ function normalizeCitizenshipValue(value) {
 async function resolveGuestCodes(supabase, payload) {
   const cittadinanzaMatch = await findUniqueStateCode(supabase, payload.cittadinanza);
   const birthMatch = payload.nato_in_italia
-    ? await findUniqueComuneCode(supabase, payload.luogo_nascita)
+    ? await findUniqueComuneCode(supabase, payload.luogo_nascita, {selectedCode:payload.luogo_nascita_codice})
     : await findUniqueStateCode(supabase, payload.stato_nascita);
   const rilascioMatch = await findIssuePlaceMatch(supabase, payload);
   const documentMatch = await findDocumentCode(supabase, payload.tipo_documento);
-  const birthCode = payload.nato_in_italia
-    ? (payload.luogo_nascita_codice || birthMatch.code)
-    : '';
-  const rilascioCode = payload.luogo_rilascio_codice || rilascioMatch.code;
+  // Manual corrections must replace stale codes left by OCR or a prior selection.
+  // Resolve the edited place on the server instead of trusting a client code.
+  const birthCode = payload.nato_in_italia ? birthMatch.code : '';
+  const rilascioCode = rilascioMatch.code;
 
   logLookupResult('cittadinanza', payload.cittadinanza, cittadinanzaMatch);
   logLookupResult(payload.nato_in_italia ? 'luogo_nascita' : 'stato_nascita', payload.nato_in_italia ? payload.luogo_nascita : payload.stato_nascita, birthMatch);
@@ -1761,16 +2721,34 @@ async function resolveGuestCodes(supabase, payload) {
   };
 }
 
+function reviewedIssuingCountry(value) {
+  // Reviewed literal authority names only: no city/nationality inference, no OCR
+  // edit distance, and no stripping letters or digits from unknown authorities.
+  const key = String(value || '').toUpperCase().replace(/[\s\p{P}]/gu, '');
+  const row = REVIEWED_ISSUE_AUTHORITIES.find(entry => entry.aliases.some(alias => alias.toUpperCase() === key));
+  return row?.country || '';
+}
+
 async function findIssuePlaceMatch(supabase, payload) {
-  const normalizedIssuePlace = normalizeIssuePlaceValue(payload?.luogo_rilascio_documento);
+  const mode = String(payload?.luogo_rilascio_tipo || '').trim().toLowerCase();
+  if (mode && !['italia', 'estero'].includes(mode)) return emptyLookup('invalid_mode');
+  const rawIssuePlace = String(payload?.luogo_rilascio_documento || '').trim();
+  if (mode === 'estero') {
+    // Only an explicit country field can expand AT/AUT or BRA as country codes.
+    // Never infer the issuer from citizenship, birth country or residence.
+    const state = await findUniqueStateCode(supabase, reviewedIssuingCountry(rawIssuePlace) || normalizeStateLikeValue(rawIssuePlace));
+    return state.code === ITALIA_CODE ? emptyLookup() : state;
+  }
+  const normalizedIssuePlace = normalizeIssuePlaceValue(rawIssuePlace);
   const comuneMatch = await findUniqueComuneCode(supabase, normalizedIssuePlace, {
     fallbackProvince: extractProvinceCodeFromAddress(payload?.indirizzo_residenza),
+    selectedCode: payload?.luogo_rilascio_codice,
   });
-  if (comuneMatch.status === 'matched') return comuneMatch;
-
-  const stateMatch = await findUniqueStateCode(supabase, normalizedIssuePlace);
+  if (mode === 'italia' || comuneMatch.status === 'matched') return comuneMatch;
+  // Old forms keep exact full-country names and municipality handling, without
+  // interpreting new ISO aliases or guessing a country for an unknown authority.
+  const stateMatch = await findUniqueStateCode(supabase, reviewedIssuingCountry(rawIssuePlace) || normalizedIssuePlace);
   if (stateMatch.status === 'matched') return stateMatch;
-
   return comuneMatch.status !== 'not_found' ? comuneMatch : stateMatch;
 }
 
@@ -1787,8 +2765,6 @@ async function findUniqueStateCode(supabase, value) {
 
   let rows = await fetchStateMatches(supabase, 'nome_it', normalized);
   if (!rows.length) rows = await fetchStateMatches(supabase, 'nome', normalized);
-  if (!rows.length) rows = await fetchStateLikeMatches(supabase, 'nome_it', normalized);
-  if (!rows.length) rows = await fetchStateLikeMatches(supabase, 'nome', normalized);
   if (rows.length !== 1) return resolveLookupRows(rows);
 
   const mappedState = await mapStateRowToOfficialCode(rows[0]);
@@ -1800,7 +2776,7 @@ async function fetchStateMatches(supabase, column, value) {
   const { data, error } = await supabase
     .from('codici_stati')
     .select('codice,nome,nome_it')
-    .ilike(column, value)
+    .ilike(column, escapeLikeValue(value))
     .limit(2);
   if (error) {
     console.warn(`submit-public-checkin state lookup error on ${column}:`, error.message);
@@ -1839,7 +2815,10 @@ async function findOfficialStateByName(value) {
   const compact = normalizeLookupValue(stripParentheticalText(normalized));
   if (compact && index.has(compact)) return index.get(compact);
 
-  return findApproxOfficialStateByName(index, normalized);
+  // A place such as Roma must never become Romania through a shared prefix
+  // or spelling-distance guess. Official names, translations and aliases above
+  // are explicit matches; an unknown country needs a corrected selection.
+  return null;
 }
 
 async function mapStateRowToOfficialCode(row) {
@@ -1962,7 +2941,17 @@ async function findUniqueComuneCode(supabase, value, options = {}) {
   const normalizedComune = normalizeComuneLookupValue(normalized);
   if (!normalizedComune) return emptyLookup();
 
-  const provinceHint = normalizeUpperProvinceCode(options.fallbackProvince) || extractProvinceCodeFromComuneText(normalized);
+  const explicitProvince = extractProvinceCodeFromComuneText(normalized);
+  const provinceHint = explicitProvince || normalizeUpperProvinceCode(options.fallbackProvince);
+  if (options.selectedCode) {
+    // Keep a deliberate homonym selection only when its official current code
+    // belongs to this exact municipality and any province typed in the field.
+    // The residence province is only a fallback; issuance may be elsewhere.
+    const officialRows = await getCurrentComuniForName(normalizedComune);
+    const selected = officialRows.find(row => String(row.codice) === String(options.selectedCode).trim()
+      && (!explicitProvince || normalizeUpperProvinceCode(row.provincia) === explicitProvince));
+    if (selected) return {code:selected.codice,status:'matched',matches:1};
+  }
   const patterns = buildComuneLookupPatterns(normalized);
   const collectedRows = [];
   const seenCodes = new Set();
@@ -1982,7 +2971,13 @@ async function findUniqueComuneCode(supabase, value, options = {}) {
     }
   }
 
-  return resolveComuneLookupRows(collectedRows, normalizedComune, provinceHint);
+  const resolved = await resolveComuneLookupRows(collectedRows, normalizedComune, provinceHint);
+  if (resolved.status !== 'not_found') return resolved;
+  // Keep manual city corrections usable if the remote lookup is unavailable.
+  // The bundled official current index prevents Roma falling back to a foreign
+  // country merely because the guest holds that country's citizenship.
+  const currentRows = await getCurrentComuniForName(normalizedComune);
+  return resolveComuneLookupRows(currentRows, normalizedComune, provinceHint);
 }
 
 async function findDocumentCode(supabase, value) {
@@ -2062,6 +3057,10 @@ function registerOfficialState(index, code, description) {
     normalizeLookupValue(stripParentheticalText(description)),
   ]);
 
+  resolveLocalizedOfficialStateVariants(description).forEach((variant) => {
+    variants.add(variant);
+  });
+
   Object.entries(STATE_ALIASES).forEach(([alias, target]) => {
     if (normalizeLookupValue(target) === normalizeLookupValue(description)) {
       variants.add(normalizeLookupValue(alias));
@@ -2071,6 +3070,95 @@ function registerOfficialState(index, code, description) {
   variants.forEach((variant) => {
     if (variant) index.set(variant, value);
   });
+}
+
+function resolveLocalizedOfficialStateVariants(description) {
+  const regionCode = resolveOfficialStateRegionCode(description);
+  if (!regionCode) return [];
+
+  return STATE_LOCALIZATION_LOCALES
+    .map((locale) => normalizeLookupValue(getLocalizedRegionName(regionCode, locale)))
+    .filter(Boolean);
+}
+
+function resolveOfficialStateRegionCode(description) {
+  // The shared exact mapping also connects historical official Italian labels
+  // (e.g. REPUBBLICA CECA) to their current translated country names.
+  const officialName = normalizeLookupValue(description);
+  const isoCountry = ISO_COUNTRY_ROWS.find(row => normalizeLookupValue(row.name) === officialName);
+  if (isoCountry) return isoCountry.alpha2;
+  const catalog = getOfficialStateRegionCatalog();
+  const candidates = [
+    normalizeLookupValue(description),
+    normalizeLookupValue(stripParentheticalText(description)),
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (catalog.itNameToCode.has(candidate)) return catalog.itNameToCode.get(candidate);
+  }
+
+  return '';
+}
+
+function getOfficialStateRegionCatalog() {
+  if (officialStateRegionCatalog) return officialStateRegionCatalog;
+
+  const catalog = {
+    itNameToCode: new Map(),
+    namesByLocaleAndCode: new Map(),
+  };
+
+  if (typeof Intl === 'undefined' || typeof Intl.DisplayNames !== 'function') {
+    officialStateRegionCatalog = catalog;
+    return catalog;
+  }
+
+  const displayNamesByLocale = new Map();
+  STATE_LOCALIZATION_LOCALES.forEach((locale) => {
+    try {
+      displayNamesByLocale.set(locale, new Intl.DisplayNames([locale], { type: 'region' }));
+    } catch (_error) {
+      // Ignore unsupported locales and keep the best-effort catalog.
+    }
+  });
+
+  const italianDisplayNames = displayNamesByLocale.get('it');
+  if (!italianDisplayNames) {
+    officialStateRegionCatalog = catalog;
+    return catalog;
+  }
+
+  for (let first = 65; first <= 90; first += 1) {
+    for (let second = 65; second <= 90; second += 1) {
+      const code = `${String.fromCharCode(first)}${String.fromCharCode(second)}`;
+      const italianName = italianDisplayNames.of(code);
+      if (!italianName || italianName === code) continue;
+
+      const normalizedItalianName = normalizeLookupValue(italianName);
+      if (normalizedItalianName && !catalog.itNameToCode.has(normalizedItalianName)) {
+        catalog.itNameToCode.set(normalizedItalianName, code);
+      }
+
+      const localizedNames = new Map();
+      displayNamesByLocale.forEach((displayNames, locale) => {
+        const localizedName = displayNames.of(code);
+        if (localizedName && localizedName !== code) {
+          localizedNames.set(locale, localizedName);
+        }
+      });
+      catalog.namesByLocaleAndCode.set(code, localizedNames);
+    }
+  }
+
+  officialStateRegionCatalog = catalog;
+  return catalog;
+}
+
+function getLocalizedRegionName(code, locale) {
+  const namesByLocale = getOfficialStateRegionCatalog().namesByLocaleAndCode.get(
+    String(code || '').trim().toUpperCase()
+  );
+  return namesByLocale?.get(locale) || '';
 }
 
 function stripParentheticalText(value) {
@@ -2139,6 +3227,7 @@ function sanitizeComuneLikeValue(value) {
   raw = raw.replace(/^(comune|questura|prefettura|motorizzazione|anagrafe)\s+/i, '');
   raw = raw.replace(/\b\d{5}\b/g, ' ').replace(/\s+/g, ' ').trim();
   raw = raw.replace(/\(([A-Za-z]{2})\)\s*$/, ' ').trim();
+  raw = raw.replace(/\(([^)]+)\)\s*$/, ' ').trim();
   raw = raw.replace(/[-/]\s*[A-Za-z]{2}\s*$/, ' ').trim();
   const commaParts = raw.split(',').map((part) => String(part || '').trim()).filter(Boolean);
   if (commaParts.length > 1) {
@@ -2323,13 +3412,147 @@ function calculateAge(value) {
   return age;
 }
 
+// Shared by the payment-first preflight and the final submission. Client
+// verification flags and source-channel hints never authorize documents.
+function authorizeSubmissionDocuments(payload, env = process.env) {
+  const authorization = verifyDocumentAuthorization(payload.document_authorization_token, payload, deriveDocumentAuthorizationSecret(env));
+  if (authorization.ok) {
+    payload[VERIFIED_DOCUMENT_AUTHORIZATION] = authorization.claims;
+    // A new device can recover the paid checkout server-side without knowing
+    // its session ID. Only the signed server evidence may fill that omission.
+    if (authorization.claims.evidence?.kind === 'stripe' && !payload.tourist_tax_payment?.verification?.session_id) {
+      payload.tourist_tax_payment = {...payload.tourist_tax_payment, ...authorization.claims.evidence.payment,
+        verification: {...authorization.claims.evidence.payment.verification}};
+    }
+  }
+  return authorization;
+}
+
+async function applyAuthoritativeTouristTaxQuote(supabase, payload, options = {}) {
+  if (payload[VERIFIED_EXISTING_TAX]) return null;
+  await assertNoUnverifiedPreviousPayment(supabase, {apartmentId: payload.apartment_id, payload});
+  const quote = await (options.resolveTaxQuote || resolvePublicTouristTaxQuote)(supabase,
+    {apartmentId: payload.apartment_id, payload, booking: payload[AUTHORITATIVE_BOOKING],
+      platformBookingAuthorized: payload[VERIFIED_EXISTING_CHECKIN] === true || payload[VERIFIED_DOCUMENT_AUTHORIZATION]?.evidence?.kind === 'platform_collected'});
+  payload[AUTHORITATIVE_BOOKING] = quote.booking;
+  payload.source_channel_hint = quote.taxCollectedByPlatform ? AIRBNB_CHANNEL_HINT : BOOKING_CHANNEL_HINT;
+  // Only an authoritative quote may establish exemption; never a client flag.
+  payload[VERIFIED_ZERO_TAX] = quote.explicitZero === true && quote.amount === 0;
+  payload.tourist_tax_payment.required = !quote.taxCollectedByPlatform && !payload[VERIFIED_ZERO_TAX];
+  payload.tourist_tax_payment.channel_hint = payload.source_channel_hint;
+  if (!quote.taxCollectedByPlatform) {
+    payload.tourist_tax_payment.amount = quote.amount;
+    payload.tourist_tax_payment.currency = quote.currency;
+    payload.tourist_tax_payment.booking_amount_confirmed = true;
+  }
+  return {amount: quote.amount, currency: quote.currency, sourceChannelHint: quote.sourceChannelHint,
+    taxCollectedByPlatform: quote.taxCollectedByPlatform, explicitZero: quote.explicitZero, source: quote.source};
+}
+
+async function authorizeDocumentPayment(supabase, body, apartment, options = {}) {
+  const payload = normalizePayload(body);
+  payload.apartment_id = apartment.id;
+  payload.document_uploads = [];
+  await resolveMissingSourceChannelHint(supabase, payload);
+  await loadExistingVerifiedPayment(supabase, payload);
+  const taxQuote = await applyAuthoritativeTouristTaxQuote(supabase, payload, options);
+  let recoveringPreviousPayment = false;
+  if (!payload[VERIFIED_EXISTING_TAX] && isBookingTouristTaxRequiredPayload(payload)
+      && !payload.tourist_tax_payment.verification?.session_id) {
+    const saved = await (options.findPreviousStripePayment || findPreviousVerifiedStripePayment)(supabase,
+      {apartmentId: payload.apartment_id, payload});
+    let previous;
+    if (saved) {
+      let payment = saved.tassa_soggiorno_pagamento;
+      if (typeof payment === 'string') {try {payment = JSON.parse(payment);} catch {payment = {};}}
+      const sessionId = payment?.verification?.session_id;
+      if (!sessionId) throw Object.assign(new Error('Pagamento precedente da verificare: non pagare di nuovo, contatta l’assistenza.'),
+        {statusCode: 409, code: 'PREVIOUS_PAYMENT_REVIEW_REQUIRED'});
+      previous = {sessionId, amount: payload.tourist_tax_payment.amount, currency: payload.tourist_tax_payment.currency,
+        apartmentRef: payload.apartment_ref, email: saved.email};
+    }
+    if (!previous) previous = await (options.findPaidCheckout || findPaidTouristTaxCheckout)({supabase,
+      booking: payload[AUTHORITATIVE_BOOKING], payload, secretKey: String(process.env.STRIPE_SECRET_KEY || '').trim(),
+      ...(options.retrieveStripeSession ? {retrieveSession: options.retrieveStripeSession} : {})});
+    if (previous) {
+      recoveringPreviousPayment = true;
+      payload.tourist_tax_payment.method = STRIPE_CHECKOUT_METHOD;
+      payload.tourist_tax_payment.amount = previous.amount;
+      payload.tourist_tax_payment.currency = previous.currency;
+      payload.tourist_tax_payment.verification.session_id = previous.sessionId;
+      payload[RECOVERED_STRIPE_APARTMENT_REF] = previous.apartmentRef;
+      payload[RECOVERED_STRIPE_EMAIL] = previous.email || payload.email;
+    }
+  }
+  const requirements = {
+    required_people: getRequiredPeople(payload, payload[AUTHORITATIVE_BOOKING]),
+    tourist_tax_required: !payload[VERIFIED_EXISTING_TAX] && isBookingTouristTaxRequiredPayload(payload),
+    documents_authorized: false,
+  };
+  let errors = validateAuthoritativeGuestCount(payload);
+  if (!errors.length) errors = validateResolvedTouristTaxRequirement(payload);
+  if (!errors.length) errors = await validateTouristTaxPaymentServerSide(supabase, payload, {
+    ...options, documentUploads: payload.document_uploads,
+  });
+  if (errors.length && recoveringPreviousPayment) throw Object.assign(
+    new Error('Pagamento precedente da verificare: non pagare di nuovo, contatta l’assistenza.'),
+    {statusCode: 409, code: 'PREVIOUS_PAYMENT_REVIEW_REQUIRED', publicMessage: 'Pagamento precedente da verificare: non pagare di nuovo, contatta l’assistenza.'});
+  if (errors.length) return { ok: false, code: errors.some(error => error.field === 'tourist_tax_method') ? 'CARD_PAYMENT_REQUIRED' : 'payment_required', fields: errors, requirements, sourceChannelHint: payload.source_channel_hint, taxQuote };
+  const payment = payload.tourist_tax_payment;
+  const evidence = payload[VERIFIED_EXISTING_TAX]
+    ? {kind: 'existing_payment', existing_portal_token: payload.existing_portal_token}
+    : payload[VERIFIED_ZERO_TAX]
+      ? {kind: 'municipal_zero', source: taxQuote.source}
+    : !isBookingTouristTaxRequiredPayload(payload)
+      ? {kind: 'platform_collected', channel: AIRBNB_CHANNEL_HINT}
+      : {kind: 'stripe', payment: {
+        method: payment.method, amount: payment.amount, currency: payment.currency,
+        apartment_ref: payload[RECOVERED_STRIPE_APARTMENT_REF] || payload.apartment_ref,
+        beneficiary: payment.beneficiary, iban: payment.iban, verification: payment.verification,
+      }};
+  return { ok: true, payload, evidence, requirements: {...requirements, tourist_tax_required: false, documents_authorized: true},
+    sourceChannelHint: payload.source_channel_hint, taxQuote };
+}
+exports.authorizeDocumentPayment = authorizeDocumentPayment;
+
 exports.__test__ = {
+  applyAuthoritativeTouristTaxQuote,
+  validateGuestFields,
+  validateStoredDocumentUploads,
+  validateUploadedDocuments,
+  buildStoredDocumentsFromUploads,
+  authorizeSubmissionDocuments,
   findUniqueComuneCode,
+  findUniqueStateCode,
   findIssuePlaceMatch,
+  loadBusboyModule,
   normalizeComuneLookupValue,
   sanitizeComuneLikeValue,
   extractProvinceCodeFromComuneText,
   extractProvinceCodeFromAddress,
   normalizeIssuePlaceValue,
+  normalizePayload,
+  normalizeSourceChannelHint,
+  buildInsertPayload,
+  buildCheckinAccessResponse,
+  buildAdditionalGuestInsertPayloads,
+  buildBankTransferProofEvidence,
+  buildTouristTaxPaymentRecord,
+  findReusableRecentCheckin,
+  matchesExistingCheckin,
+  loadExistingVerifiedPayment,
+  findExistingStayCheckin,
+  attachExistingCheckinResumeToken,
+  completeExistingCheckin,
+  authorizeDocumentPayment,
+  parseMultipart,
+  resolveMissingSourceChannelHint,
+  selectSourceChannelHintFromBookingCandidates,
+  storedDocumentSetsMatch,
+  validateTouristTaxPaymentServerSide,
+  validateResolvedTouristTaxRequirement,
+  validateAuthoritativeGuestCount,
+  validateBankTransferProofReuse,
+  validateStripePaymentReuse,
   validatePayload,
 };

@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
-const { resolvePublicCheckinKeyAlias } = require('./_public-checkin-key-rotation');
+const { resolveActiveApartmentReference } = require('./_public-checkin-key-rotation');
+const { resolveGuestAccessPolicy } = require('./_lib/guest-access-policy');
 
 const DEFAULT_SUPABASE_URL = 'https://tysxeikqbgebpfyblgeb.supabase.co';
 const PUBLIC_PORTAL_BASE_URL = process.env.PUBLIC_PORTAL_BASE_URL || '';
@@ -16,6 +17,8 @@ const CORS = {
   'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json',
+  'Cache-Control': 'private, no-store',
+  'Netlify-CDN-Cache-Control': 'no-store',
 };
 
 exports.handler = async (event) => {
@@ -59,7 +62,7 @@ exports.handler = async (event) => {
   try {
     const { data: candidates, error } = await supabase
       .from('ospiti_check_in')
-      .select('id, portale_token, apartment_id, email, telefono, nome, cognome, data_checkin, data_checkout, stato, capogruppo_id, created_at')
+      .select('id, portale_token, apartment_id, email, telefono, nome, cognome, data_checkin, data_checkout, stato, capogruppo_id, created_at, numero_persone, additional_guests, documenti_caricati, tassa_soggiorno_pagamento')
       .eq('apartment_id', apartment.id)
       .is('capogruppo_id', null)
       .eq('email', payload.email)
@@ -80,8 +83,10 @@ exports.handler = async (event) => {
     const expectedChildren = Math.max(0, Number(payload.additional_guest_count || 0));
     const list = Array.isArray(candidates) ? candidates : [];
     for (const candidate of list) {
+      if (['SCARTATA', 'CANCELLATA', 'ANNULLATA'].includes(candidate.stato) || !UUID_RE.test(candidate.portale_token || '')) continue;
       const childCount = await countChildRecords(supabase, candidate.id);
       if (childCount !== expectedChildren) continue;
+      const access = await buildRecoveryAccessResponse(supabase, event, apartment, candidate);
       return respond(200, {
         ok: true,
         recovered: true,
@@ -92,7 +97,7 @@ exports.handler = async (event) => {
         },
         child_records: Array.from({ length: childCount }, (_unused, index) => ({ index })),
         uploaded_documents: null,
-        portal_url: buildPortalUrl(resolvePortalBaseUrl(event), candidate.portale_token, apartment.public_checkin_key),
+        ...access,
       });
     }
 
@@ -150,20 +155,7 @@ function validateRecoveryPayload(payload) {
 }
 
 async function resolveApartmentReference(supabase, rawReference) {
-  const reference = resolvePublicCheckinKeyAlias(rawReference);
-  if (!reference) return { apartment: null, error: null };
-
-  let query = supabase
-    .from('apartments')
-    .select('id, attivo, public_checkin_key')
-    .eq('attivo', true);
-
-  if (UUID_RE.test(reference)) query = query.eq('id', reference);
-  else query = query.eq('public_checkin_key', reference);
-
-  const { data, error } = await query.maybeSingle();
-  if (error) return { apartment: null, error };
-  return { apartment: data || null, error: null };
+  return resolveActiveApartmentReference(supabase, rawReference, 'id, attivo, public_checkin_key');
 }
 
 async function countChildRecords(supabase, parentId) {
@@ -192,3 +184,34 @@ function buildPortalUrl(baseUrl, token, publicCheckinKey) {
   if (publicCheckinKey) url.searchParams.set('apt', publicCheckinKey);
   return url.toString();
 }
+
+async function buildRecoveryAccessResponse(supabase, event, apartment, candidate) {
+  const baseUrl = resolvePortalBaseUrl(event);
+  const checkinUrl = new URL('/', `${String(baseUrl).replace(/\/+$/, '')}/`);
+  checkinUrl.searchParams.set('apt', apartment.public_checkin_key || apartment.id);
+  checkinUrl.searchParams.set('mode', 'checkin');
+  checkinUrl.searchParams.set('token', candidate.portale_token);
+  let policy;
+  try {
+    policy = await resolveGuestAccessPolicy(supabase, candidate);
+  } catch (error) {
+    console.error('recover-public-checkin access verification error:', error.message);
+    policy = { allowed: false, code: 'CHECKIN_VERIFICATION_UNAVAILABLE' };
+  }
+  return {
+    checkin_complete: policy.allowed === true,
+    portal_url: policy.allowed ? buildPortalUrl(baseUrl, candidate.portale_token, apartment.public_checkin_key) : null,
+    checkin_url: checkinUrl.toString(),
+    documents_required: false,
+    documents_complete: policy.documentsComplete === true,
+    tourist_tax_required: policy.taxVerified === false,
+    code: policy.code || null,
+    message: policy.allowed ? null : policy.code === 'CHECKIN_VERIFICATION_UNAVAILABLE'
+      ? 'I dati sono salvati. La verifica del check-in non è disponibile: riprova tra poco senza ripetere il pagamento.'
+      : policy.code === 'BOOKING_TOURIST_TAX_REQUIRED'
+        ? 'I dati sono salvati. Completa la verifica della tassa di soggiorno prima di accedere al portale.'
+        : 'I dati sono salvati. Carica i documenti mancanti di tutti gli ospiti per completare il check-in e accedere al portale.',
+  };
+}
+
+exports.__test__ = { buildRecoveryAccessResponse, normalizeRecoveryPayload, validateRecoveryPayload };

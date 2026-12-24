@@ -1,0 +1,11 @@
+[
+  {
+    "aliases": ["MagistratWienMBA16", "MagistraWienMBA16"],
+    "country": "AUSTRIA",
+    "alloggiatiCode": "100000203",
+    "sources": [
+      "https://www.wien.gv.at/amtswege/personalausweis-scheckkartenformat-antrag",
+      "https://presse.wien.gv.at/presse/2023/12/12/zusammenlegung-der-magistratischen-bezirksaemter-15-und-16"
+    ]
+  }
+]

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { normalizeDocumentAuthorizationBinding } = require('./_public-checkin-document-authorization');
 const {
   normalizeEmergencyBinding,
   validateEmergencyBinding,
@@ -18,7 +19,7 @@ function normalizeUploadEntries(entries = []) {
   return (Array.isArray(entries) ? entries : [])
     .map((entry, index) => ({
       client_id: normalizeText(entry?.client_id) || `doc-${index + 1}`,
-      guest_scope: String(entry?.guest_scope || '').trim() === 'additional' ? 'additional' : 'main',
+      guest_scope: normalizeUploadScope(entry?.guest_scope),
       guest_index: normalizeNonNegativeInt(entry?.guest_index),
       display_order: normalizeNonNegativeInt(entry?.display_order),
       file_name: normalizeText(entry?.file_name).slice(0, 160),
@@ -30,6 +31,11 @@ function normalizeUploadEntries(entries = []) {
     .sort((left, right) => (
       String(left.storage_path || left.client_id).localeCompare(String(right.storage_path || right.client_id))
     ));
+}
+
+function normalizeUploadScope(value) {
+  const scope = String(value || 'main').trim().toLowerCase();
+  return ['main', 'additional', 'tourist_tax'].includes(scope) ? scope : 'invalid';
 }
 
 function normalizePositiveInt(value) {
@@ -49,6 +55,7 @@ function validateUploadEntries(entries) {
   const errors = [];
   entries.forEach((entry, index) => {
     const label = `Documento ${index + 1}`;
+    if (entry.guest_scope === 'invalid') errors.push({field:'guest_documents', message:`${label}: tipo documento non valido.`});
     if (!entry.file_name) errors.push({ field: 'guest_documents', message: `${label}: nome file mancante.` });
     if (!entry.mime_type) errors.push({ field: 'guest_documents', message: `${label}: tipo file mancante.` });
     if (!entry.size_bytes) errors.push({ field: 'guest_documents', message: `${label}: dimensione file non valida.` });
@@ -110,8 +117,12 @@ function issuePublicCheckinUploadBatchToken(payload, entries, secret, options = 
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const ttlMs = Number.isFinite(options.ttlMs) && options.ttlMs > 0 ? options.ttlMs : UPLOAD_BATCH_TOKEN_TTL_MS;
   const claims = {
-    v: 1,
+    v: 3,
     ...binding,
+    apartment_id: String(payload.apartment_id || '').trim(),
+    nome: String(payload.nome || '').trim(),
+    numero_persone: Number(payload.numero_persone) || 0,
+    document_authorization_token: String(payload.document_authorization_token || '').trim(),
     documents,
     nonce: crypto.randomUUID(),
     iat: Math.floor(nowMs / 1000),
@@ -156,8 +167,12 @@ function verifyPublicCheckinUploadBatchToken(token, payload, entries, secret, op
     return { ok: false, reason: 'invalid_payload' };
   }
 
+  if (![2, 3].includes(claims?.v)) return {ok:false,reason:'obsolete_upload_batch',claims};
+
   const nowSeconds = Math.floor((Number.isFinite(options.nowMs) ? options.nowMs : Date.now()) / 1000);
-  if (!Number.isFinite(claims?.exp) || claims.exp < nowSeconds) {
+  const allowExpired = options.allowExpired === true;
+  const isExpired = !Number.isFinite(claims?.exp) || claims.exp < nowSeconds;
+  if (isExpired && !allowExpired) {
     return { ok: false, reason: 'expired', claims };
   }
 
@@ -171,6 +186,12 @@ function verifyPublicCheckinUploadBatchToken(token, payload, entries, secret, op
   const mismatchField = bindingKeys.find((key) => String(claims?.[key] || '') !== String(expectedBinding[key] || ''));
   if (mismatchField) {
     return { ok: false, reason: 'binding_mismatch', mismatchField, claims };
+  }
+  if (claims.v === 3) {
+    const expected = normalizeDocumentAuthorizationBinding(payload);
+    const actual = normalizeDocumentAuthorizationBinding(claims);
+    const mismatch = ['nome', 'numero_persone'].find(key => actual[key] !== expected[key] && !(key === 'numero_persone' && !actual[key] && !expected[key]));
+    if (mismatch) return {ok: false, reason: 'binding_mismatch', mismatchField: mismatch, claims};
   }
 
   const providedEntries = normalizeUploadEntries(entries);
@@ -188,7 +209,24 @@ function verifyPublicCheckinUploadBatchToken(token, payload, entries, secret, op
     }
   }
 
-  return { ok: true, claims };
+  return { ok: true, claims, expired: isExpired };
+}
+
+function reissuePublicCheckinUploadBatchToken(existingToken, payload, entries, secret, options = {}) {
+  const verification = verifyPublicCheckinUploadBatchToken(
+    existingToken,
+    payload,
+    entries,
+    secret,
+    { ...options, allowExpired: true }
+  );
+  if (!verification.ok) return verification;
+  return issuePublicCheckinUploadBatchToken(
+    payload,
+    verification.claims?.documents || entries,
+    secret,
+    options
+  );
 }
 
 module.exports = {
@@ -196,6 +234,7 @@ module.exports = {
   derivePublicCheckinUploadBatchSecret,
   issuePublicCheckinUploadBatchToken,
   normalizeUploadEntries,
+  reissuePublicCheckinUploadBatchToken,
   validateUploadEntries,
   verifyPublicCheckinUploadBatchToken,
 };
