@@ -52,6 +52,8 @@ const APARTMENT_ID_TO_PROPERTY_ID = {
   'f39179bc-7090-4b87-87b5-9314fd985335': '336124',
   '3854babf-ff89-4cb9-8111-07844a3b73a7': '360340',
   'dd332bdf-8203-47b6-ad77-26b2df285481': '369583',
+  '8de0a4e2-61ca-4b08-836d-342311b4ac60': '374244',
+  'e770df54-a9f2-4299-b710-c335bc05e833': '369126',
 };
 
 // Gabicce Mare: tax applies only to nights from 1 April to 30 September (Marco 28/11/2026,
