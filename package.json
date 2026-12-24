@@ -12,6 +12,7 @@
     "test:upsell": "node netlify/functions/_lib/__tests__/upsell-rules.test.js",
     "test:istat": "node netlify/functions/_lib/__tests__/istat-ross1000.test.js",
     "check:guest-access-release": "node scripts/check-guest-access-release.mjs",
+    "test:checkin-payment": "node netlify/functions/_lib/__tests__/public-tourist-tax-checkout-ledger.test.js && node netlify/functions/__tests__/checkin-document-authorization.test.js && node netlify/functions/__tests__/checkin-payment-gate.test.js && node netlify/functions/_lib/__tests__/gabicce-seasonal-tourist-tax.test.js",
     "check:links": "node scripts/check-project-links.mjs",
     "check:links:deprecated": "node scripts/check-project-links.mjs config/project-links-deprecated.json",
     "sync:residence-pr-snapshot": "node scripts/sync-extracted-residence-pr.mjs",

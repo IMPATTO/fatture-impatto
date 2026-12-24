@@ -1,0 +1,1370 @@
+[
+  {
+    "alpha2": "AD",
+    "alpha3": "AND",
+    "name": "ANDORRA",
+    "alloggiatiCode": "100000202"
+  },
+  {
+    "alpha2": "AE",
+    "alpha3": "ARE",
+    "name": "EMIRATI ARABI UNITI",
+    "alloggiatiCode": "100000322"
+  },
+  {
+    "alpha2": "AF",
+    "alpha3": "AFG",
+    "name": "AFGHANISTAN",
+    "alloggiatiCode": "100000301"
+  },
+  {
+    "alpha2": "AG",
+    "alpha3": "ATG",
+    "name": "ANTIGUA E BARBUDA",
+    "alloggiatiCode": "100000503"
+  },
+  {
+    "alpha2": "AI",
+    "alpha3": "AIA",
+    "name": "ANGUILLA (ISOLA)",
+    "alloggiatiCode": "100000733"
+  },
+  {
+    "alpha2": "AL",
+    "alpha3": "ALB",
+    "name": "ALBANIA",
+    "alloggiatiCode": "100000201"
+  },
+  {
+    "alpha2": "AM",
+    "alpha3": "ARM",
+    "name": "ARMENIA",
+    "alloggiatiCode": "100000358"
+  },
+  {
+    "alpha2": "AO",
+    "alpha3": "AGO",
+    "name": "ANGOLA",
+    "alloggiatiCode": "100000402"
+  },
+  {
+    "alpha2": "AR",
+    "alpha3": "ARG",
+    "name": "ARGENTINA",
+    "alloggiatiCode": "100000602"
+  },
+  {
+    "alpha2": "AS",
+    "alpha3": "ASM",
+    "name": "SAMOA AMERICANE",
+    "alloggiatiCode": "100000798"
+  },
+  {
+    "alpha2": "AT",
+    "alpha3": "AUT",
+    "name": "AUSTRIA",
+    "alloggiatiCode": "100000203"
+  },
+  {
+    "alpha2": "AU",
+    "alpha3": "AUS",
+    "name": "AUSTRALIA",
+    "alloggiatiCode": "100000701"
+  },
+  {
+    "alpha2": "AZ",
+    "alpha3": "AZE",
+    "name": "AZERBAIGIAN",
+    "alloggiatiCode": "100000359"
+  },
+  {
+    "alpha2": "BA",
+    "alpha3": "BIH",
+    "name": "BOSNIA ED ERZEGOVINA",
+    "alloggiatiCode": "100000252"
+  },
+  {
+    "alpha2": "BB",
+    "alpha3": "BRB",
+    "name": "BARBADOS",
+    "alloggiatiCode": "100000506"
+  },
+  {
+    "alpha2": "BD",
+    "alpha3": "BGD",
+    "name": "BANGLADESH",
+    "alloggiatiCode": "100000305"
+  },
+  {
+    "alpha2": "BE",
+    "alpha3": "BEL",
+    "name": "BELGIO",
+    "alloggiatiCode": "100000206"
+  },
+  {
+    "alpha2": "BF",
+    "alpha3": "BFA",
+    "name": "BURKINA FASO",
+    "alloggiatiCode": "100000409"
+  },
+  {
+    "alpha2": "BG",
+    "alpha3": "BGR",
+    "name": "BULGARIA",
+    "alloggiatiCode": "100000209"
+  },
+  {
+    "alpha2": "BH",
+    "alpha3": "BHR",
+    "name": "BAHREIN",
+    "alloggiatiCode": "100000304"
+  },
+  {
+    "alpha2": "BI",
+    "alpha3": "BDI",
+    "name": "BURUNDI",
+    "alloggiatiCode": "100000410"
+  },
+  {
+    "alpha2": "BJ",
+    "alpha3": "BEN",
+    "name": "BENIN",
+    "alloggiatiCode": "100000406"
+  },
+  {
+    "alpha2": "BM",
+    "alpha3": "BMU",
+    "name": "BERMUDE",
+    "alloggiatiCode": "100000739"
+  },
+  {
+    "alpha2": "BN",
+    "alpha3": "BRN",
+    "name": "BRUNEI DARUSSALAM",
+    "alloggiatiCode": "100000309"
+  },
+  {
+    "alpha2": "BO",
+    "alpha3": "BOL",
+    "name": "BOLIVIA",
+    "alloggiatiCode": "100000604"
+  },
+  {
+    "alpha2": "BR",
+    "alpha3": "BRA",
+    "name": "BRASILE",
+    "alloggiatiCode": "100000605"
+  },
+  {
+    "alpha2": "BS",
+    "alpha3": "BHS",
+    "name": "BAHAMAS",
+    "alloggiatiCode": "100000505"
+  },
+  {
+    "alpha2": "BT",
+    "alpha3": "BTN",
+    "name": "BHUTAN",
+    "alloggiatiCode": "100000306"
+  },
+  {
+    "alpha2": "BW",
+    "alpha3": "BWA",
+    "name": "BOTSWANA",
+    "alloggiatiCode": "100000408"
+  },
+  {
+    "alpha2": "BY",
+    "alpha3": "BLR",
+    "name": "BIELORUSSIA",
+    "alloggiatiCode": "100000256"
+  },
+  {
+    "alpha2": "BZ",
+    "alpha3": "BLZ",
+    "name": "BELIZE",
+    "alloggiatiCode": "100000507"
+  },
+  {
+    "alpha2": "CA",
+    "alpha3": "CAN",
+    "name": "CANADA",
+    "alloggiatiCode": "100000509"
+  },
+  {
+    "alpha2": "CC",
+    "alpha3": "CCK",
+    "name": "COCOS",
+    "alloggiatiCode": "100000746"
+  },
+  {
+    "alpha2": "CD",
+    "alpha3": "COD",
+    "name": "REPUBBLICA DEMOCRATICA DEL CONGO",
+    "alloggiatiCode": "100000998"
+  },
+  {
+    "alpha2": "CF",
+    "alpha3": "CAF",
+    "name": "REPUBBLICA CENTRAFRICANA",
+    "alloggiatiCode": "100000414"
+  },
+  {
+    "alpha2": "CG",
+    "alpha3": "COG",
+    "name": "CONGO",
+    "alloggiatiCode": "100000418"
+  },
+  {
+    "alpha2": "CH",
+    "alpha3": "CHE",
+    "name": "SVIZZERA",
+    "alloggiatiCode": "100000241"
+  },
+  {
+    "alpha2": "CI",
+    "alpha3": "CIV",
+    "name": "COSTA D'AVORIO",
+    "alloggiatiCode": "100000404"
+  },
+  {
+    "alpha2": "CL",
+    "alpha3": "CHL",
+    "name": "CILE",
+    "alloggiatiCode": "100000606"
+  },
+  {
+    "alpha2": "CM",
+    "alpha3": "CMR",
+    "name": "CAMERUN",
+    "alloggiatiCode": "100000411"
+  },
+  {
+    "alpha2": "CN",
+    "alpha3": "CHN",
+    "name": "CINA",
+    "alloggiatiCode": "100000314"
+  },
+  {
+    "alpha2": "CO",
+    "alpha3": "COL",
+    "name": "COLOMBIA",
+    "alloggiatiCode": "100000608"
+  },
+  {
+    "alpha2": "CR",
+    "alpha3": "CRI",
+    "name": "COSTA RICA",
+    "alloggiatiCode": "100000513"
+  },
+  {
+    "alpha2": "CU",
+    "alpha3": "CUB",
+    "name": "CUBA",
+    "alloggiatiCode": "100000514"
+  },
+  {
+    "alpha2": "CV",
+    "alpha3": "CPV",
+    "name": "CAPO VERDE",
+    "alloggiatiCode": "100000413"
+  },
+  {
+    "alpha2": "CX",
+    "alpha3": "CXR",
+    "name": "CHRISTMAS",
+    "alloggiatiCode": "100000743"
+  },
+  {
+    "alpha2": "CY",
+    "alpha3": "CYP",
+    "name": "CIPRO",
+    "alloggiatiCode": "100000315"
+  },
+  {
+    "alpha2": "CZ",
+    "alpha3": "CZE",
+    "name": "REPUBBLICA CECA",
+    "alloggiatiCode": "100000257"
+  },
+  {
+    "alpha2": "DE",
+    "alpha3": "DEU",
+    "name": "GERMANIA",
+    "alloggiatiCode": "100000216"
+  },
+  {
+    "alpha2": "DJ",
+    "alpha3": "DJI",
+    "name": "GIBUTI",
+    "alloggiatiCode": "100000424"
+  },
+  {
+    "alpha2": "DK",
+    "alpha3": "DNK",
+    "name": "DANIMARCA",
+    "alloggiatiCode": "100000212"
+  },
+  {
+    "alpha2": "DM",
+    "alpha3": "DMA",
+    "name": "DOMINICA",
+    "alloggiatiCode": "100000515"
+  },
+  {
+    "alpha2": "DO",
+    "alpha3": "DOM",
+    "name": "REPUBBLICA DOMINICANA",
+    "alloggiatiCode": "100000516"
+  },
+  {
+    "alpha2": "DZ",
+    "alpha3": "DZA",
+    "name": "ALGERIA",
+    "alloggiatiCode": "100000401"
+  },
+  {
+    "alpha2": "EC",
+    "alpha3": "ECU",
+    "name": "ECUADOR",
+    "alloggiatiCode": "100000609"
+  },
+  {
+    "alpha2": "EE",
+    "alpha3": "EST",
+    "name": "ESTONIA",
+    "alloggiatiCode": "100000247"
+  },
+  {
+    "alpha2": "EG",
+    "alpha3": "EGY",
+    "name": "EGITTO",
+    "alloggiatiCode": "100000419"
+  },
+  {
+    "alpha2": "EH",
+    "alpha3": "ESH",
+    "name": "SAHARA SPAGNOLO",
+    "alloggiatiCode": "100000795"
+  },
+  {
+    "alpha2": "ER",
+    "alpha3": "ERI",
+    "name": "ERITREA",
+    "alloggiatiCode": "100000466"
+  },
+  {
+    "alpha2": "ES",
+    "alpha3": "ESP",
+    "name": "SPAGNA",
+    "alloggiatiCode": "100000239"
+  },
+  {
+    "alpha2": "ET",
+    "alpha3": "ETH",
+    "name": "ETIOPIA",
+    "alloggiatiCode": "100000420"
+  },
+  {
+    "alpha2": "FI",
+    "alpha3": "FIN",
+    "name": "FINLANDIA",
+    "alloggiatiCode": "100000214"
+  },
+  {
+    "alpha2": "FJ",
+    "alpha3": "FJI",
+    "name": "FIGI",
+    "alloggiatiCode": "100000703"
+  },
+  {
+    "alpha2": "FK",
+    "alpha3": "FLK",
+    "name": "MALVINE",
+    "alloggiatiCode": "100000768"
+  },
+  {
+    "alpha2": "FM",
+    "alpha3": "FSM",
+    "name": "MICRONESIA STATI FEDERALI",
+    "alloggiatiCode": "100000775"
+  },
+  {
+    "alpha2": "FO",
+    "alpha3": "FRO",
+    "name": "FAER OER",
+    "alloggiatiCode": "100000755"
+  },
+  {
+    "alpha2": "FR",
+    "alpha3": "FRA",
+    "name": "FRANCIA",
+    "alloggiatiCode": "100000215"
+  },
+  {
+    "alpha2": "GA",
+    "alpha3": "GAB",
+    "name": "GABON",
+    "alloggiatiCode": "100000421"
+  },
+  {
+    "alpha2": "GB",
+    "alpha3": "GBR",
+    "name": "REGNO UNITO",
+    "alloggiatiCode": "100000219"
+  },
+  {
+    "alpha2": "GD",
+    "alpha3": "GRD",
+    "name": "GRENADA",
+    "alloggiatiCode": "100000519"
+  },
+  {
+    "alpha2": "GE",
+    "alpha3": "GEO",
+    "name": "GEORGIA",
+    "alloggiatiCode": "100000360"
+  },
+  {
+    "alpha2": "GF",
+    "alpha3": "GUF",
+    "name": "GUAYANA FRANCESE",
+    "alloggiatiCode": "100000761"
+  },
+  {
+    "alpha2": "GG",
+    "alpha3": "GGY",
+    "name": "GUERNSEY",
+    "alloggiatiCode": "110000014"
+  },
+  {
+    "alpha2": "GH",
+    "alpha3": "GHA",
+    "name": "GHANA",
+    "alloggiatiCode": "100000423"
+  },
+  {
+    "alpha2": "GL",
+    "alpha3": "GRL",
+    "name": "GROENLANDIA",
+    "alloggiatiCode": "100000758"
+  },
+  {
+    "alpha2": "GM",
+    "alpha3": "GMB",
+    "name": "GAMBIA",
+    "alloggiatiCode": "100000422"
+  },
+  {
+    "alpha2": "GN",
+    "alpha3": "GIN",
+    "name": "GUINEA",
+    "alloggiatiCode": "100000425"
+  },
+  {
+    "alpha2": "GP",
+    "alpha3": "GLP",
+    "name": "GUADALUPA",
+    "alloggiatiCode": "100000759"
+  },
+  {
+    "alpha2": "GQ",
+    "alpha3": "GNQ",
+    "name": "GUINEA EQUATORIALE",
+    "alloggiatiCode": "100000427"
+  },
+  {
+    "alpha2": "GR",
+    "alpha3": "GRC",
+    "name": "GRECIA",
+    "alloggiatiCode": "100000220"
+  },
+  {
+    "alpha2": "GS",
+    "alpha3": "SGS",
+    "name": "GEORGIA SUD E ISOLE SANDWICH AUSTRALI",
+    "alloggiatiCode": "110000022"
+  },
+  {
+    "alpha2": "GT",
+    "alpha3": "GTM",
+    "name": "GUATEMALA",
+    "alloggiatiCode": "100000523"
+  },
+  {
+    "alpha2": "GU",
+    "alpha3": "GUM",
+    "name": "GUAM",
+    "alloggiatiCode": "100000760"
+  },
+  {
+    "alpha2": "GW",
+    "alpha3": "GNB",
+    "name": "GUINEA BISSAU",
+    "alloggiatiCode": "100000426"
+  },
+  {
+    "alpha2": "GY",
+    "alpha3": "GUY",
+    "name": "GUYANA",
+    "alloggiatiCode": "100000612"
+  },
+  {
+    "alpha2": "HK",
+    "alpha3": "HKG",
+    "name": "HONG KONG",
+    "alloggiatiCode": "110000005"
+  },
+  {
+    "alpha2": "HN",
+    "alpha3": "HND",
+    "name": "HONDURAS",
+    "alloggiatiCode": "100000525"
+  },
+  {
+    "alpha2": "HR",
+    "alpha3": "HRV",
+    "name": "CROAZIA",
+    "alloggiatiCode": "100000250"
+  },
+  {
+    "alpha2": "HT",
+    "alpha3": "HTI",
+    "name": "HAITI",
+    "alloggiatiCode": "100000524"
+  },
+  {
+    "alpha2": "HU",
+    "alpha3": "HUN",
+    "name": "UNGHERIA",
+    "alloggiatiCode": "100000244"
+  },
+  {
+    "alpha2": "ID",
+    "alpha3": "IDN",
+    "name": "INDONESIA",
+    "alloggiatiCode": "100000331"
+  },
+  {
+    "alpha2": "IE",
+    "alpha3": "IRL",
+    "name": "IRLANDA",
+    "alloggiatiCode": "100000221"
+  },
+  {
+    "alpha2": "IL",
+    "alpha3": "ISR",
+    "name": "ISRAELE",
+    "alloggiatiCode": "100000334"
+  },
+  {
+    "alpha2": "IM",
+    "alpha3": "IMN",
+    "name": "MAN",
+    "alloggiatiCode": "100000769"
+  },
+  {
+    "alpha2": "IN",
+    "alpha3": "IND",
+    "name": "INDIA",
+    "alloggiatiCode": "100000330"
+  },
+  {
+    "alpha2": "IQ",
+    "alpha3": "IRQ",
+    "name": "IRAQ",
+    "alloggiatiCode": "100000333"
+  },
+  {
+    "alpha2": "IR",
+    "alpha3": "IRN",
+    "name": "IRAN",
+    "alloggiatiCode": "100000332"
+  },
+  {
+    "alpha2": "IS",
+    "alpha3": "ISL",
+    "name": "ISLANDA",
+    "alloggiatiCode": "100000223"
+  },
+  {
+    "alpha2": "IT",
+    "alpha3": "ITA",
+    "name": "ITALIA",
+    "alloggiatiCode": "100000100"
+  },
+  {
+    "alpha2": "JM",
+    "alpha3": "JAM",
+    "name": "GIAMAICA",
+    "alloggiatiCode": "100000518"
+  },
+  {
+    "alpha2": "JO",
+    "alpha3": "JOR",
+    "name": "GIORDANIA",
+    "alloggiatiCode": "100000327"
+  },
+  {
+    "alpha2": "JP",
+    "alpha3": "JPN",
+    "name": "GIAPPONE",
+    "alloggiatiCode": "100000326"
+  },
+  {
+    "alpha2": "KE",
+    "alpha3": "KEN",
+    "name": "KENYA",
+    "alloggiatiCode": "100000428"
+  },
+  {
+    "alpha2": "KG",
+    "alpha3": "KGZ",
+    "name": "KIRGHIZISTAN",
+    "alloggiatiCode": "100000361"
+  },
+  {
+    "alpha2": "KH",
+    "alpha3": "KHM",
+    "name": "CAMBOGIA",
+    "alloggiatiCode": "100000310"
+  },
+  {
+    "alpha2": "KI",
+    "alpha3": "KIR",
+    "name": "KIRIBATI",
+    "alloggiatiCode": "100000708"
+  },
+  {
+    "alpha2": "KM",
+    "alpha3": "COM",
+    "name": "COMORE",
+    "alloggiatiCode": "100000417"
+  },
+  {
+    "alpha2": "KN",
+    "alpha3": "KNA",
+    "name": "S. CHRISTOPHER E NEVIS",
+    "alloggiatiCode": "100000534"
+  },
+  {
+    "alpha2": "KP",
+    "alpha3": "PRK",
+    "name": "COREA DEL NORD",
+    "alloggiatiCode": "100000319"
+  },
+  {
+    "alpha2": "KR",
+    "alpha3": "KOR",
+    "name": "COREA DEL SUD",
+    "alloggiatiCode": "100000320"
+  },
+  {
+    "alpha2": "KW",
+    "alpha3": "KWT",
+    "name": "KUWAIT",
+    "alloggiatiCode": "100000335"
+  },
+  {
+    "alpha2": "KY",
+    "alpha3": "CYM",
+    "name": "CAYMAN (ISOLE)",
+    "alloggiatiCode": "100000742"
+  },
+  {
+    "alpha2": "KZ",
+    "alpha3": "KAZ",
+    "name": "KAZAKISTAN",
+    "alloggiatiCode": "100000356"
+  },
+  {
+    "alpha2": "LA",
+    "alpha3": "LAO",
+    "name": "LAOS",
+    "alloggiatiCode": "100000336"
+  },
+  {
+    "alpha2": "LB",
+    "alpha3": "LBN",
+    "name": "LIBANO",
+    "alloggiatiCode": "100000337"
+  },
+  {
+    "alpha2": "LC",
+    "alpha3": "LCA",
+    "name": "SAINT LUCIA",
+    "alloggiatiCode": "100000532"
+  },
+  {
+    "alpha2": "LI",
+    "alpha3": "LIE",
+    "name": "LIECHTENSTEIN",
+    "alloggiatiCode": "100000225"
+  },
+  {
+    "alpha2": "LK",
+    "alpha3": "LKA",
+    "name": "SRI LANKA (CEYLON)",
+    "alloggiatiCode": "100000311"
+  },
+  {
+    "alpha2": "LR",
+    "alpha3": "LBR",
+    "name": "LIBERIA",
+    "alloggiatiCode": "100000430"
+  },
+  {
+    "alpha2": "LS",
+    "alpha3": "LSO",
+    "name": "LESOTHO",
+    "alloggiatiCode": "100000429"
+  },
+  {
+    "alpha2": "LT",
+    "alpha3": "LTU",
+    "name": "LITUANIA",
+    "alloggiatiCode": "100000249"
+  },
+  {
+    "alpha2": "LU",
+    "alpha3": "LUX",
+    "name": "LUSSEMBURGO",
+    "alloggiatiCode": "100000226"
+  },
+  {
+    "alpha2": "LV",
+    "alpha3": "LVA",
+    "name": "LETTONIA",
+    "alloggiatiCode": "100000248"
+  },
+  {
+    "alpha2": "LY",
+    "alpha3": "LBY",
+    "name": "LIBIA",
+    "alloggiatiCode": "100000431"
+  },
+  {
+    "alpha2": "MA",
+    "alpha3": "MAR",
+    "name": "MAROCCO",
+    "alloggiatiCode": "100000436"
+  },
+  {
+    "alpha2": "MC",
+    "alpha3": "MCO",
+    "name": "MONACO",
+    "alloggiatiCode": "100000229"
+  },
+  {
+    "alpha2": "MD",
+    "alpha3": "MDA",
+    "name": "MOLDAVIA",
+    "alloggiatiCode": "100000254"
+  },
+  {
+    "alpha2": "ME",
+    "alpha3": "MNE",
+    "name": "MONTENEGRO",
+    "alloggiatiCode": "100001001"
+  },
+  {
+    "alpha2": "MG",
+    "alpha3": "MDG",
+    "name": "MADAGASCAR",
+    "alloggiatiCode": "100000432"
+  },
+  {
+    "alpha2": "MH",
+    "alpha3": "MHL",
+    "name": "MARSHALL",
+    "alloggiatiCode": "100000772"
+  },
+  {
+    "alpha2": "MK",
+    "alpha3": "MKD",
+    "name": "MACEDONIA DEL NORD",
+    "alloggiatiCode": "100000997"
+  },
+  {
+    "alpha2": "ML",
+    "alpha3": "MLI",
+    "name": "MALI",
+    "alloggiatiCode": "100000435"
+  },
+  {
+    "alpha2": "MM",
+    "alpha3": "MMR",
+    "name": "MYANMAR-BIRMANIA",
+    "alloggiatiCode": "100000307"
+  },
+  {
+    "alpha2": "MN",
+    "alpha3": "MNG",
+    "name": "MONGOLIA",
+    "alloggiatiCode": "100000341"
+  },
+  {
+    "alpha2": "MO",
+    "alpha3": "MAC",
+    "name": "MACAO",
+    "alloggiatiCode": "110000003"
+  },
+  {
+    "alpha2": "MQ",
+    "alpha3": "MTQ",
+    "name": "MARTINICA",
+    "alloggiatiCode": "100000773"
+  },
+  {
+    "alpha2": "MR",
+    "alpha3": "MRT",
+    "name": "MAURITANIA",
+    "alloggiatiCode": "100000437"
+  },
+  {
+    "alpha2": "MS",
+    "alpha3": "MSR",
+    "name": "MONTSERRAT",
+    "alloggiatiCode": "100000777"
+  },
+  {
+    "alpha2": "MT",
+    "alpha3": "MLT",
+    "name": "MALTA",
+    "alloggiatiCode": "100000227"
+  },
+  {
+    "alpha2": "MU",
+    "alpha3": "MUS",
+    "name": "MAURIZIO",
+    "alloggiatiCode": "100000438"
+  },
+  {
+    "alpha2": "MV",
+    "alpha3": "MDV",
+    "name": "MALDIVE",
+    "alloggiatiCode": "100000339"
+  },
+  {
+    "alpha2": "MW",
+    "alpha3": "MWI",
+    "name": "MALAWI",
+    "alloggiatiCode": "100000434"
+  },
+  {
+    "alpha2": "MX",
+    "alpha3": "MEX",
+    "name": "MESSICO",
+    "alloggiatiCode": "100000527"
+  },
+  {
+    "alpha2": "MY",
+    "alpha3": "MYS",
+    "name": "MALAYSIA",
+    "alloggiatiCode": "100000767"
+  },
+  {
+    "alpha2": "MZ",
+    "alpha3": "MOZ",
+    "name": "MOZAMBICO",
+    "alloggiatiCode": "100000440"
+  },
+  {
+    "alpha2": "NA",
+    "alpha3": "NAM",
+    "name": "NAMIBIA",
+    "alloggiatiCode": "100000441"
+  },
+  {
+    "alpha2": "NC",
+    "alpha3": "NCL",
+    "name": "NUOVA CALEDONIA",
+    "alloggiatiCode": "100000780"
+  },
+  {
+    "alpha2": "NE",
+    "alpha3": "NER",
+    "name": "NIGER",
+    "alloggiatiCode": "100000442"
+  },
+  {
+    "alpha2": "NF",
+    "alpha3": "NFK",
+    "name": "NORFOLK",
+    "alloggiatiCode": "100000778"
+  },
+  {
+    "alpha2": "NG",
+    "alpha3": "NGA",
+    "name": "NIGERIA",
+    "alloggiatiCode": "100000443"
+  },
+  {
+    "alpha2": "NI",
+    "alpha3": "NIC",
+    "name": "NICARAGUA",
+    "alloggiatiCode": "100000529"
+  },
+  {
+    "alpha2": "NL",
+    "alpha3": "NLD",
+    "name": "PAESI BASSI",
+    "alloggiatiCode": "100000232"
+  },
+  {
+    "alpha2": "NO",
+    "alpha3": "NOR",
+    "name": "NORVEGIA",
+    "alloggiatiCode": "100000231"
+  },
+  {
+    "alpha2": "NP",
+    "alpha3": "NPL",
+    "name": "NEPAL",
+    "alloggiatiCode": "100000342"
+  },
+  {
+    "alpha2": "NR",
+    "alpha3": "NRU",
+    "name": "NAURU",
+    "alloggiatiCode": "100000715"
+  },
+  {
+    "alpha2": "NZ",
+    "alpha3": "NZL",
+    "name": "NUOVA ZELANDA",
+    "alloggiatiCode": "100000719"
+  },
+  {
+    "alpha2": "OM",
+    "alpha3": "OMN",
+    "name": "OMAN",
+    "alloggiatiCode": "100000343"
+  },
+  {
+    "alpha2": "PA",
+    "alpha3": "PAN",
+    "name": "PANAMA",
+    "alloggiatiCode": "100000530"
+  },
+  {
+    "alpha2": "PE",
+    "alpha3": "PER",
+    "name": "PERU'",
+    "alloggiatiCode": "100000615"
+  },
+  {
+    "alpha2": "PF",
+    "alpha3": "PYF",
+    "name": "POLINESIA",
+    "alloggiatiCode": "100000787"
+  },
+  {
+    "alpha2": "PG",
+    "alpha3": "PNG",
+    "name": "PAPUASIA-N.GUINEA",
+    "alloggiatiCode": "100000721"
+  },
+  {
+    "alpha2": "PH",
+    "alpha3": "PHL",
+    "name": "FILIPPINE",
+    "alloggiatiCode": "100000323"
+  },
+  {
+    "alpha2": "PK",
+    "alpha3": "PAK",
+    "name": "PAKISTAN",
+    "alloggiatiCode": "100000344"
+  },
+  {
+    "alpha2": "PL",
+    "alpha3": "POL",
+    "name": "POLONIA",
+    "alloggiatiCode": "100000233"
+  },
+  {
+    "alpha2": "PM",
+    "alpha3": "SPM",
+    "name": "SAINT PIERRE ET MIQUELON",
+    "alloggiatiCode": "100000796"
+  },
+  {
+    "alpha2": "PN",
+    "alpha3": "PCN",
+    "name": "PITCAIRN",
+    "alloggiatiCode": "100000786"
+  },
+  {
+    "alpha2": "PR",
+    "alpha3": "PRI",
+    "name": "PUERTO RICO",
+    "alloggiatiCode": "100000790"
+  },
+  {
+    "alpha2": "PS",
+    "alpha3": "PSE",
+    "name": "PALESTINA",
+    "alloggiatiCode": "110000001"
+  },
+  {
+    "alpha2": "PT",
+    "alpha3": "PRT",
+    "name": "PORTOGALLO",
+    "alloggiatiCode": "100000234"
+  },
+  {
+    "alpha2": "PW",
+    "alpha3": "PLW",
+    "name": "PALAU REPUBBLICA",
+    "alloggiatiCode": "100000783"
+  },
+  {
+    "alpha2": "PY",
+    "alpha3": "PRY",
+    "name": "PARAGUAY",
+    "alloggiatiCode": "100000614"
+  },
+  {
+    "alpha2": "QA",
+    "alpha3": "QAT",
+    "name": "QATAR",
+    "alloggiatiCode": "100000345"
+  },
+  {
+    "alpha2": "RE",
+    "alpha3": "REU",
+    "name": "LA REUNION",
+    "alloggiatiCode": "100000765"
+  },
+  {
+    "alpha2": "RO",
+    "alpha3": "ROU",
+    "name": "ROMANIA",
+    "alloggiatiCode": "100000235"
+  },
+  {
+    "alpha2": "RS",
+    "alpha3": "SRB",
+    "name": "SERBIA",
+    "alloggiatiCode": "100001000"
+  },
+  {
+    "alpha2": "RU",
+    "alpha3": "RUS",
+    "name": "FEDERAZIONE RUSSA",
+    "alloggiatiCode": "100000245"
+  },
+  {
+    "alpha2": "RW",
+    "alpha3": "RWA",
+    "name": "RUANDA",
+    "alloggiatiCode": "100000446"
+  },
+  {
+    "alpha2": "SA",
+    "alpha3": "SAU",
+    "name": "ARABIA SAUDITA",
+    "alloggiatiCode": "100000302"
+  },
+  {
+    "alpha2": "SB",
+    "alpha3": "SLB",
+    "name": "SALOMONE",
+    "alloggiatiCode": "100000725"
+  },
+  {
+    "alpha2": "SC",
+    "alpha3": "SYC",
+    "name": "SEYCHELLES",
+    "alloggiatiCode": "100000449"
+  },
+  {
+    "alpha2": "SD",
+    "alpha3": "SDN",
+    "name": "SUDAN",
+    "alloggiatiCode": "100000455"
+  },
+  {
+    "alpha2": "SE",
+    "alpha3": "SWE",
+    "name": "SVEZIA",
+    "alloggiatiCode": "100000240"
+  },
+  {
+    "alpha2": "SG",
+    "alpha3": "SGP",
+    "name": "SINGAPORE",
+    "alloggiatiCode": "100000346"
+  },
+  {
+    "alpha2": "SH",
+    "alpha3": "SHN",
+    "name": "SANT ELENA",
+    "alloggiatiCode": "100000799"
+  },
+  {
+    "alpha2": "SI",
+    "alpha3": "SVN",
+    "name": "SLOVENIA",
+    "alloggiatiCode": "100000251"
+  },
+  {
+    "alpha2": "SK",
+    "alpha3": "SVK",
+    "name": "REPUBBLICA SLOVACCA",
+    "alloggiatiCode": "100000255"
+  },
+  {
+    "alpha2": "SL",
+    "alpha3": "SLE",
+    "name": "SIERRA LEONE",
+    "alloggiatiCode": "100000451"
+  },
+  {
+    "alpha2": "SM",
+    "alpha3": "SMR",
+    "name": "SAN MARINO",
+    "alloggiatiCode": "100000236"
+  },
+  {
+    "alpha2": "SN",
+    "alpha3": "SEN",
+    "name": "SENEGAL",
+    "alloggiatiCode": "100000450"
+  },
+  {
+    "alpha2": "SO",
+    "alpha3": "SOM",
+    "name": "SOMALIA",
+    "alloggiatiCode": "100000453"
+  },
+  {
+    "alpha2": "SR",
+    "alpha3": "SUR",
+    "name": "SURINAME",
+    "alloggiatiCode": "100000616"
+  },
+  {
+    "alpha2": "SS",
+    "alpha3": "SSD",
+    "name": "SUD SUDAN",
+    "alloggiatiCode": "100000467"
+  },
+  {
+    "alpha2": "ST",
+    "alpha3": "STP",
+    "name": "SAO TOME' E PRINCIPE",
+    "alloggiatiCode": "100000448"
+  },
+  {
+    "alpha2": "SV",
+    "alpha3": "SLV",
+    "name": "EL SALVADOR",
+    "alloggiatiCode": "100000517"
+  },
+  {
+    "alpha2": "SY",
+    "alpha3": "SYR",
+    "name": "SIRIA",
+    "alloggiatiCode": "100000348"
+  },
+  {
+    "alpha2": "SZ",
+    "alpha3": "SWZ",
+    "name": "SWAZILAND",
+    "alloggiatiCode": "100000456"
+  },
+  {
+    "alpha2": "TC",
+    "alpha3": "TCA",
+    "name": "TURKS",
+    "alloggiatiCode": "100000810"
+  },
+  {
+    "alpha2": "TD",
+    "alpha3": "TCD",
+    "name": "CIAD",
+    "alloggiatiCode": "100000415"
+  },
+  {
+    "alpha2": "TG",
+    "alpha3": "TGO",
+    "name": "TOGO",
+    "alloggiatiCode": "100000458"
+  },
+  {
+    "alpha2": "TH",
+    "alpha3": "THA",
+    "name": "THAILANDIA",
+    "alloggiatiCode": "100000349"
+  },
+  {
+    "alpha2": "TJ",
+    "alpha3": "TJK",
+    "name": "TAGIKISTAN",
+    "alloggiatiCode": "100000362"
+  },
+  {
+    "alpha2": "TK",
+    "alpha3": "TKL",
+    "name": "TOKELAU",
+    "alloggiatiCode": "100000806"
+  },
+  {
+    "alpha2": "TL",
+    "alpha3": "TLS",
+    "name": "TIMOR",
+    "alloggiatiCode": "100000805"
+  },
+  {
+    "alpha2": "TM",
+    "alpha3": "TKM",
+    "name": "TURKMENISTAN",
+    "alloggiatiCode": "100000364"
+  },
+  {
+    "alpha2": "TN",
+    "alpha3": "TUN",
+    "name": "TUNISIA",
+    "alloggiatiCode": "100000460"
+  },
+  {
+    "alpha2": "TO",
+    "alpha3": "TON",
+    "name": "TONGA",
+    "alloggiatiCode": "100000730"
+  },
+  {
+    "alpha2": "TR",
+    "alpha3": "TUR",
+    "name": "TURCHIA",
+    "alloggiatiCode": "100000351"
+  },
+  {
+    "alpha2": "TT",
+    "alpha3": "TTO",
+    "name": "TRINIDAD E TOBAGO",
+    "alloggiatiCode": "100000617"
+  },
+  {
+    "alpha2": "TV",
+    "alpha3": "TUV",
+    "name": "TUVALU",
+    "alloggiatiCode": "100000731"
+  },
+  {
+    "alpha2": "TZ",
+    "alpha3": "TZA",
+    "name": "TANZANIA",
+    "alloggiatiCode": "100000457"
+  },
+  {
+    "alpha2": "UA",
+    "alpha3": "UKR",
+    "name": "UCRAINA",
+    "alloggiatiCode": "100000243"
+  },
+  {
+    "alpha2": "UG",
+    "alpha3": "UGA",
+    "name": "UGANDA",
+    "alloggiatiCode": "100000461"
+  },
+  {
+    "alpha2": "US",
+    "alpha3": "USA",
+    "name": "STATI UNITI D'AMERICA",
+    "alloggiatiCode": "100000536"
+  },
+  {
+    "alpha2": "UY",
+    "alpha3": "URY",
+    "name": "URUGUAY",
+    "alloggiatiCode": "100000618"
+  },
+  {
+    "alpha2": "UZ",
+    "alpha3": "UZB",
+    "name": "UZBEKISTAN",
+    "alloggiatiCode": "100000357"
+  },
+  {
+    "alpha2": "VA",
+    "alpha3": "VAT",
+    "name": "STATO DELLA CITTA' DEL VATICANO",
+    "alloggiatiCode": "100000246"
+  },
+  {
+    "alpha2": "VC",
+    "alpha3": "VCT",
+    "name": "SAINT VINCENT E GRENADINE",
+    "alloggiatiCode": "100000797"
+  },
+  {
+    "alpha2": "VE",
+    "alpha3": "VEN",
+    "name": "VENEZUELA",
+    "alloggiatiCode": "100000619"
+  },
+  {
+    "alpha2": "VG",
+    "alpha3": "VGB",
+    "name": "VERGINI BRITANNICHE (ISOLE)",
+    "alloggiatiCode": "100000812"
+  },
+  {
+    "alpha2": "VN",
+    "alpha3": "VNM",
+    "name": "VIETNAM",
+    "alloggiatiCode": "100000353"
+  },
+  {
+    "alpha2": "VU",
+    "alpha3": "VUT",
+    "name": "VANUATU",
+    "alloggiatiCode": "100000732"
+  },
+  {
+    "alpha2": "WF",
+    "alpha3": "WLF",
+    "name": "WALLIS",
+    "alloggiatiCode": "100000815"
+  },
+  {
+    "alpha2": "WS",
+    "alpha3": "WSM",
+    "name": "SAMOA",
+    "alloggiatiCode": "100000727"
+  },
+  {
+    "alpha2": "YE",
+    "alpha3": "YEM",
+    "name": "YEMEN",
+    "alloggiatiCode": "100000354"
+  },
+  {
+    "alpha2": "YT",
+    "alpha3": "MYT",
+    "name": "MAYOTTE",
+    "alloggiatiCode": "100000774"
+  },
+  {
+    "alpha2": "ZA",
+    "alpha3": "ZAF",
+    "name": "SUDAFRICA",
+    "alloggiatiCode": "100000454"
+  },
+  {
+    "alpha2": "ZM",
+    "alpha3": "ZMB",
+    "name": "ZAMBIA",
+    "alloggiatiCode": "100000464"
+  },
+  {
+    "alpha2": "ZW",
+    "alpha3": "ZWE",
+    "name": "ZIMBABWE",
+    "alloggiatiCode": "100000465"
+  }
+]
